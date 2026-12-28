@@ -17,7 +17,7 @@ local BONUS = {[249391]=true, [249425]=true, [12363]=true, [2452]=true, [8153]=t
   [249399]=true, [249424]=true, [249274]=true, [11514]=true, [249426]=true, [248819]=true, [248820]=true}
 FF.BONUS = BONUS
 local DEFAULTS = {map=true, mini=true, herb=true, ore=true, fish=true, style="item",
-  size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, routeFarm=true, routeSmart=true, book=100,
+  size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, routeFarm=true, book=100,
   near=true, live=true, world=true, zoneMap=true, zoneWorld=false, spots=false, mats=true, tips=true, tipList=true, tipAlts=true, tipUses=true, tipFarm=true, tipEnch=true, tipMob=true, guildShare=true, onTop=false, hideFight=false, hideInst=true, backButton=false, mineOnly=true, routeLine=true, routeMini=true, routeHills=true,
   routeWide=3, routeReach=35, minibutton=true, arrow=100, vendor=true, coolSay=true, levelSay=true, lureSay=true, metric=false, splash=false, splashVol=100, dealSay=true, takeRoutes=true, shareBoxes=true, farmSize=100, farmBack=60, portraits=true}
 N.Defaults = DEFAULTS
@@ -842,27 +842,6 @@ local function glide()
   end
   FF.Routes.LayoutMini(yards, half, cos, sin)
 end
--- What to look for on the minimap: the places you see there, and those of your route's next stops.
-local function watched()
-  local more = FF.Routes.Watch()
-  if not more or #more == 0 then return inView end
-  local map, px, py = position()
-  if not map or not me.route or map ~= me.route.map then return inView end
-  local out, had = {}, {}
-  for i, v in ipairs(inView) do out[i] = v; had[v[1]] = true end
-  local w, h = mapSize(map)
-  local yards, half, cos, sin = miniView()
-  perYard = half/yards
-  for _, n in ipairs(more) do
-    local east, north = (n.x-px)*w, (py-n.y)*h
-    local away = math.sqrt(east*east + north*north)
-    if not had[n] and away < yards*0.9 then
-      had[n] = true
-      out[#out+1] = {n, (east*cos - north*sin)*perYard, (east*sin + north*cos)*perYard, away}
-    end
-  end
-  return out
-end
 -- The enemy you track, on the minimap
 local function layoutMobMini(map, px, py)
   local g, list = trackedMob()
@@ -1468,7 +1447,7 @@ function N.Login(shared, saved)
       if session() and session().since then local z = here(); if z then z.time = z.time + spent end end
       spent = 0
     end
-    if wait >= 0.1 then wait = 0; layoutMini(); FF.Routes.LayoutMini(miniView()); FF.Live.Look(watched(), perYard)
+    if wait >= 0.1 then wait = 0; layoutMini(); FF.Routes.LayoutMini(miniView()); FF.Live.Look(inView, perYard)
     else glide() end
   end)
   drawFarm()

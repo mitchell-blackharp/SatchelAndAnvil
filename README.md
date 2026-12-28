@@ -33,7 +33,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Hover over an enemy** to see which cloth it drops or which leather you can skin from it
 - **Lockboxes:** where they drop, the Lockpicking they need, who can open them and what can be inside. The book keeps track of what you and your guildies with this add-on found in them (sharing can be switched off)
 - **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map with the **Farm routes** button. The arrow leads you from stop to stop, and the route is drawn on your minimap too. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out. Start one from the map, a herb or ore page, or a zone page
-- **Smart stops:** with Find Herbs or Find Minerals on, a route skips stops where nothing is up, and leads you right onto what is there
+- **Stop by stop:** the arrow stays on a stop until you gathered there, stood on it or rode past it
 - **Route session:** the first thing you gather on a route starts counting your loot, with a small window that shows the next stop and a Cancel route button
 - **Around hills and water:** in every zone, the new Forever ones included, routes go around steep hills and deep water, and show what is uphill or a swim. Made from the game's own terrain; bridges, tunnels and buildings are not in it
 - **Is it up?** With Find Herbs or Find Minerals on, places near you light up when the node is there and fade when it's gone

@@ -90,7 +90,6 @@ end
 local ways = setmetatable({}, {__mode="k"}) -- per stop: the way to the one after it
 local corner = {} -- the top left of each zone map: everything else is measured from there
 local lead -- the way from you to the next stop
-local onto -- the herb or vein the minimap shows at that stop: then the way goes right onto it
 local dirty -- something new to draw
 local TINT = {up="ffff9a40", water="ff6fb8ff"}
 local function around(r) return r and db.icons.routeHills and FF.Ways.Knows(r.map) or false end
@@ -156,7 +155,7 @@ local function guide(r)
   if not around(r) then lead = nil return end
   local here, w, h = hereOn(r.map)
   if not here then lead = nil return end
-  local to, now = onto or r.pts[r.at], GetTime()
+  local to, now = r.pts[r.at], GetTime()
   -- Off the way: look for the fastest one from where you are now.
   local lost = lead and not lead.busy and now - lead.since > 1.5 and (lead.off and lead.off > 20 or lead.failed and now - lead.since > 10)
   if not lead or lead.to ~= to or lost then
@@ -193,9 +192,9 @@ local function guide(r)
   goal.left, goal.note = left, ahead(pts, seg + 1, rest)
 end
 
----------------------------------------------------------------- is it there?
--- With Find Herbs or Find Minerals on, the minimap shows what's up. Then the route skips stops with nothing on them,
--- and leads you right onto what is there before it goes on.
+---------------------------------------------------------------- done with a stop
+-- The minimap can't tell which of two places close together has something, so a route never skips a stop because of it.
+-- A stop is done when you gathered everything on it, or when you were there and move on.
 local spotsOf = setmetatable({}, {__mode="k"}) -- per stop: the places it stands for
 local function placesOf(r, p)
   local s = spotsOf[p]
@@ -208,46 +207,24 @@ local function placesOf(r, p)
   spotsOf[p] = s
   return s
 end
--- The places of your next few stops, for the look at the minimap
-function R.Watch()
-  local r = me and me.route
-  if not r or not db.icons.routeSmart then return end
-  local out = {}
-  for i = 0, math.min(2, #r.pts - 1) do
-    for _, n in ipairs(placesOf(r, r.pts[(r.at - 1 + i) % #r.pts + 1])) do out[#out+1] = n end
-  end
-  return out
-end
--- What the minimap says about a stop: the nearest one that's up, or false when there's nothing, or nothing when I can't tell.
-local function present(r, p)
-  if not db.icons.routeSmart then return end
-  local best, near
-  local list = placesOf(r, p)
-  local gone = #list > 0
-  for _, n in ipairs(list) do
-    local up = FF.Live.There(n)
-    if up then
-      local d = FF.Nodes.Distance({map=r.map, x=n.x, y=n.y})
-      if d and (not near or d < near) then best, near = n, d end
-    end
-    if up ~= false then gone = false end
-  end
-  if best then return best, near end
-  if gone then return false end
-end
-
--- You picked something: that one is done, even before the minimap forgets it.
+local took = setmetatable({}, {__mode="k"}) -- places you just gathered
+local best -- how close you came to this stop, in yards
+-- You picked something. With nothing else on this stop it's done, and the arrow goes on.
 function R.Picked(map, x, y, kind)
   local r = me.route
   if not r or map ~= r.map then return end
   local w, h = FF.Nodes.MapSize(map)
-  for _, n in ipairs(placesOf(r, r.pts[r.at])) do
-    if n.kind == kind and ((n.x-x)*w)^2 + ((n.y-y)*h)^2 < 225 then FF.Live.Picked(n) end
+  local p, had, left = r.pts[r.at], false, 0
+  local list = placesOf(r, p)
+  for _, n in ipairs(list) do
+    if n.kind == kind and ((n.x-x)*w)^2 + ((n.y-y)*h)^2 < 225 then took[n] = GetTime() end
+    if took[n] and GetTime() - took[n] < 120 then had = true else left = left + 1 end
   end
+  if had and left == 0 then R.Next() end
 end
 ---------------------------------------------------------------- walking it
 local function aim()
-  onto = nil
+  best = nil
   local r = me.route
   local p = r.pts[r.at]
   me.goal = {map=r.map, x=p.x, y=p.y, zone=r.zone, name=("%s  %d/%d"):format(r.name, r.at, #r.pts), route=true}
@@ -255,7 +232,7 @@ local function aim()
 end
 function R.Active() return me and me.route end
 function R.Stop()
-  me.route = nil; lead, onto = nil, nil
+  me.route = nil; lead, best = nil, nil
   FF.Ways.Clear()
   if me.goal and me.goal.route then me.goal = nil end
   FF.Nodes.Retarget(); ui.updateMap(); FF.Nodes.RouteEnded()
@@ -340,18 +317,18 @@ local function tick()
     me.route = nil; FF.Nodes.LayoutMap(); FF.Nodes.RouteEnded()
     return
   end
-  local there = present(r, r.pts[r.at])
-  if there == false then return R.Next() end -- nothing up at this stop
-  if there then
-    -- Something is up: the arrow and the line go to that very place, until it's picked or you skip it.
-    if onto ~= there then onto = there; me.goal.x, me.goal.y = there.x, there.y; FF.Nodes.Retarget() end
+  local reach = db.icons.routeReach
+  local function away(p) return FF.Nodes.Distance({map=r.map, x=p.x, y=p.y}) end
+  local d = away(r.pts[r.at])
+  if d and d < reach then best = math.min(best or d, d) end
+  if best and d then
+    -- You are there: standing on it, or past it and moving on. Until then the arrow stays on this stop.
+    if d < 10 or d > best + 10 then return R.Next() end
   else
-    if onto then aim() end
-    -- Also counts when you cut a corner and reach one of the next stops first.
-    for i = 0, math.min(3, #r.pts - 1) do
-      local p = r.pts[(r.at - 1 + i) % #r.pts + 1]
-      local d = FF.Nodes.Distance({map=r.map, x=p.x, y=p.y})
-      if d and d < db.icons.routeReach then return R.Next(math.max(1, i)) end
+    -- When you cut a corner: one of the next stops may be the one you're at.
+    for i = 1, math.min(3, #r.pts - 1) do
+      local q = away(r.pts[(r.at - 1 + i) % #r.pts + 1])
+      if q and q < reach then return R.Next(i) end
     end
   end
   prepare(r); guide(r)
@@ -369,7 +346,7 @@ local function pieces(r, put)
     local c = KIND[kind or ""]
     if c then put(a, b, c[1], c[2], c[3], now) elseif now then put(a, b, 0.3, 1, 0.3, now) else put(a, b, 1, 0.82, 0.2, now) end
   end
-  local go = around(r) and lead and lead.pts and lead.seg and (lead.to == r.pts[r.at or 0] or r == me.route and onto and lead.to == onto) and lead or nil
+  local go = around(r) and lead and lead.pts and lead.seg and lead.to == r.pts[r.at or 0] and lead or nil
   -- The line to your next stop always starts at you.
   local here, w, h
   if r == me.route and r ~= edit then here, w, h = hereOn(r.map) end
@@ -388,7 +365,7 @@ local function pieces(r, put)
       if ((here.x-from.x)*w)^2 + ((here.y-from.y)*h)^2 > 225 then piece(here, from, nil, true) else from = here end
     end
     for k = go.seg + 1, #go.pts do piece(k == go.seg + 1 and from or go.pts[k-1], go.pts[k], go.pts[k].kind, true) end
-  elseif here then piece(here, onto or r.pts[r.at], nil, true) end
+  elseif here then piece(here, r.pts[r.at], nil, true) end
 end
 -- What the colours of the lines mean, beside the Farm routes button
 local legend

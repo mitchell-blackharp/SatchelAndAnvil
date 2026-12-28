@@ -5,7 +5,7 @@ local L = {}
 FF.Live = L
 local ui, db, set
 
-local KEEP = 180    -- seconds a "seen up" stays true once you are out of range
+local KEEP = 30     -- seconds a "seen up" stays true once you are out of range
 local EMPTY = 900   -- seconds a place stays faded after it was picked or seen empty
 local FINDER = {herb=2383, ore=2580} -- Find Herbs, Find Minerals
 local live = setmetatable({}, {__mode="k"}) -- [place] = {up=time seen, miss=empty looks in a row, picked=time}
@@ -64,7 +64,7 @@ function L.State(n)
 end
 function L.Tip(n)
   local s = L.State(n)
-  if s == "up" then return "It's up!", 0.4, 1, 0.4 end
+  if s == "up" then return "One is up around here", 0.4, 1, 0.4 end
   if s == "gone" then
     local m = math.floor((time() - n.gone)/60)
     return m < 1 and "Not there right now" or "Empty "..m..(m == 1 and " minute ago" or " minutes ago"), 1, 0.5, 0.4
@@ -373,13 +373,6 @@ local function familiar(n)
   if n.item then return known(n.item) end
   for _, i in ipairs(n.items or {}) do if i.item and known(i.item) then return true end end
 end
--- For routes. true: it's up, false: it isn't, nothing: can't tell
-function L.There(n)
-  local l, now = live[n], GetTime()
-  if not l or not set.live or L.Finding(n.kind) == false then return end
-  if l.up and now - l.up < 8 then return true end
-  if l.miss >= 2 and now - (l.at or 0) < 45 then return false end
-end
 -- pins: the places on the minimap now, as {node, x, y, yards away}. Looks at a few per call.
 local turn, seen, reach = 0, {}, 60
 function L.Look(pins, perYard)
@@ -400,7 +393,10 @@ function L.Look(pins, perYard)
       live[n] = l
       local found = {}
       local good = pcall(function()
-        for _, d in ipairs({{0,0}, {off,0}, {-off,0}, {0,off}, {0,-off}}) do
+        -- With another place of the same kind close by, only the exact spot counts. Otherwise its dot would light up this one too.
+        local crowd = false
+        for _, q in ipairs(pins) do if q[1] ~= n and q[1].kind == n.kind and (q[2]-p[2])^2 + (q[3]-p[3])^2 < (4*off)^2 then crowd = true break end end
+        for _, d in ipairs(crowd and {{0,0}} or {{0,0}, {off,0}, {-off,0}, {0,off}, {0,-off}}) do
           look((cx+p[2]+d[1])*scale, (cy+p[3]+d[2])*scale, found)
           if shows(n, found) then break end
         end
