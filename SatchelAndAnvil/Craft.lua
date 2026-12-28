@@ -1890,10 +1890,86 @@ function C.OpenMaterial(id)
   material = id
   ui.open("mat")
 end
-local function goTo(at)
-  return function() me.goal = at; FF.Nodes.Mark(at.map, at.x*100, at.y*100, at.name); FF.Nodes.Retarget() end
+-- An enemy stands in many places: the one closest to you. Anything else stays where it is.
+local function closeTo(at)
+  local spots = {at}
+  for _, p in ipairs(FF.Nodes.MobSpots(at.name, at.map) or {}) do spots[#spots+1] = {map=at.map, x=p.x, y=p.y, name=at.name, zone=at.zone} end
+  return #spots > 1 and FF.Nodes.Nearest(spots) or at
+end
+local function goTo(at, quiet)
+  return function()
+    local to = closeTo(at)
+    me.goal = to; FF.Nodes.Mark(to.map, to.x*100, to.y*100, to.name, quiet); FF.Nodes.Retarget()
+    if not quiet then ui.refresh() end
+  end
 end
 C.GoTo = goTo
+-- The page of a material says which of its places the arrow points to right now.
+local function tracked(at) return at and me.goal and not me.goal.route and me.goal.name == at.name and me.goal.map == at.map end
+function C.TrackedIn(item, zone) return item and me.goal and me.goal.item == item and me.goal.zone == zone end
+function C.TrackedText()
+  local far = me.goal and FF.Nodes.Distance(me.goal)
+  return "|c"..GREEN.."Tracked now"..(far and ", "..FF.Far(far, 10).." away" or "").."|r"
+end
+local function mark(at, note) return tracked(at) and C.TrackedText().."\n"..note or note end
+-- The closest place to get a material: where a herb or ore grows, a vendor, or an enemy that drops it.
+-- Closest wins, not the richest place. Zones of the other side and enemies too strong for you only count when there's nothing else.
+-- Second value: "spot", "vendor" or "enemy". Nothing when the book knows no exact place.
+local near = {}
+local function closest(id)
+  local r = resource(id)
+  local level = UnitLevel("player") or 1
+  if r and r.kind ~= "cloth" and r.kind ~= "ench" and (ui.skillOf(r.kind) or -1) < r.skill then return end -- you can't gather it yet
+  if r and (r.kind == "herb" or r.kind == "ore" or r.kind == "fish") then
+    local key = r.kind == "fish" and FF.schoolOf[r.item] or r.item
+    for pass = 1, key and 3 or 0 do
+      local list = {}
+      for _, z in ipairs(r.zones) do
+        local zone, map = z[1], ui.mapOf(z[1])
+        local fits = not ui.theirZone(zone) and (FF.zones[zone] and FF.zones[zone][1] or 0) <= level + 5
+        if map and (pass == 3 or fits or pass == 2 and not ui.theirZone(zone)) then
+          for _, p in ipairs(FF.Nodes.Places(zone, map, key)) do list[#list+1] = {map=map, x=p.x, y=p.y, name=r.name, zone=zone, item=r.item} end
+        end
+      end
+      local best = FF.Nodes.Nearest(list)
+      if best then return best, "spot" end
+    end
+    return
+  end
+  local shop = (not r or r.kind == "ench") and sellers(id)[1]
+  if shop then return shop, "vendor" end
+  local foes = {}
+  if r and r.kind == "skin" then
+    for _, x in ipairs(FF.Boxes.Skinned(id)) do foes[#foes+1] = {at=x.at, rate=100, hard=(x.level or 0) > level + 3, theirs=ui.theirZone(x.zone)} end
+  end
+  local m = makers[id]
+  local all = C.Enemies(id, r and (FF.farmDrops[id] or "") or nil)
+  if not (m and all[1] and all[1].rate < 5) then for _, x in ipairs(all) do foes[#foes+1] = x end end
+  local most = 0
+  for _, x in ipairs(foes) do most = math.max(most, x.rate) end
+  for pass = 1, 3 do
+    local list = {}
+    for _, x in ipairs(foes) do
+      if x.at and x.rate >= most/4 and (pass == 3 or not x.hard and (pass == 2 or not x.theirs)) then list[#list+1] = closeTo(x.at) end -- a rare drop isn't worth being close to
+    end
+    local best = FF.Nodes.Nearest(list)
+    if best then return best, "enemy" end
+  end
+end
+-- Home asks for several at once and often: an answer holds for a few seconds.
+function C.Closest(id)
+  local n = near[id]
+  if not n or GetTime() - n.t > 3 then n = {t=GetTime()}; n.at, n.kind = closest(id); near[id] = n end
+  return n.at, n.kind
+end
+-- Opens the page of a material with the arrow already on the closest place.
+function C.Follow(id)
+  near[id] = nil
+  local at = C.Closest(id)
+  if at then goTo(at, true)() end
+  local r = resource(id)
+  if r then ui.openResource(r, (r.kind == "cloth" or r.kind == "skin") and "foes" or nil) else C.OpenMaterial(id) end
+end
 function C.Material(id) if id then material = id end return material end
 local sheet
 -- Every way to get a material. head(text) and item(picture, name, note, click, who, id) put it on the page.
@@ -1915,13 +1991,13 @@ function C.Ways(id, head, item)
     some = true
     head("Buy it"..(#v > 0 and ": |c"..GREY.."click a vendor to track it on screen|r" or ""))
     if price then item(PIC.V, "Auction house: "..price) end
-    for _, x in ipairs(v) do item(PIC.V, "Vendor: "..x.name, x.zone, C.GoTo(x), x.name) end
+    for _, x in ipairs(v) do item(PIC.V, "Vendor: "..x.name, mark(x, x.zone), C.GoTo(x), x.name) end
   end
   local e = C.Enemies(id)
   if #e > 0 and not (m and e[1].rate < 5) then
     some = true; head("Farm it: |c"..GREY.."click an enemy to track it on screen|r")
     for _, x in ipairs(e) do
-      item(PIC.D, ("%s  |c%slevel %s|r"):format(x.name, x.hard and RED or GREEN, x.level), x.zone..", drops about "..x.rate.."% of the time", C.GoTo(x.at), x.name)
+      item(PIC.D, ("%s  |c%slevel %s|r"):format(x.name, x.hard and RED or GREEN, x.level), mark(x.at, x.zone..", drops about "..x.rate.."% of the time"), C.GoTo(x.at), x.name)
     end
   end
   if not some or (#e == 0 and #v == 0 and not m and not FF.Ench.Short(id)) then
@@ -2002,14 +2078,14 @@ function C.ShowEnemies(id, skin)
   for i = 1, math.min(12, #found) do
     local x = found[i]
     seen[x.name] = true
-    row(nil, x.name..(x.level and "  |c"..GREEN.."level "..x.level.."|r" or ""), x.zone..", skinned "..x.n..(x.n == 1 and " time" or " times")..(x.mine and "" or " by your guild"), C.GoTo(x.at), PIC.D, x.name)
+    row(nil, x.name..(x.level and "  |c"..GREEN.."level "..x.level.."|r" or ""), mark(x.at, x.zone..", skinned "..x.n..(x.n == 1 and " time" or " times")..(x.mine and "" or " by your guild")), C.GoTo(x.at), PIC.D, x.name)
   end
   local list = {}
   for _, x in ipairs(C.Enemies(id, FF.farmDrops[id] or "")) do if not seen[x.name] then list[#list+1] = x end end
   if #found > 0 and #list > 0 then heading("Others to try") end
   if #found + #list == 0 then row(nil, "Nobody has found one yet", "The first time you or someone in your guild skins it, that enemy shows up here by itself.") end
   for _, x in ipairs(list) do
-    row(nil, ("%s  |c%slevel %s|r"):format(x.name, x.hard and RED or GREEN, x.level), x.zone..(x.rate > 0 and ", drops it about "..x.rate.."% of the time" or ""), C.GoTo(x.at), PIC.D, x.name)
+    row(nil, ("%s  |c%slevel %s|r"):format(x.name, x.hard and RED or GREEN, x.level), mark(x.at, x.zone..(x.rate > 0 and ", drops it about "..x.rate.."% of the time" or "")), C.GoTo(x.at), PIC.D, x.name)
   end
   return y
 end

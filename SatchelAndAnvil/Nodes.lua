@@ -1207,7 +1207,8 @@ end
 function N.PlayPause() if session() and session().since then N.Pause() else N.Start() end end
 
 -- Marks a vendor or enemy: the game's own waypoint when it allows one, otherwise my own pin.
-function N.Mark(map, x, y, name)
+-- quiet: the book stays in front, without the world map opening over it
+function N.Mark(map, x, y, name, quiet)
   if InCombatLockdown() then ui.say("I can mark that on your map after combat.") return end
   local native
   if UiMapPoint and C_Map.SetUserWaypoint and call(C_Map.CanSetUserWaypointOnMap, map) then
@@ -1218,7 +1219,8 @@ function N.Mark(map, x, y, name)
   end
   db.mark = not native and {map=map, x=x/100, y=y/100, name=name} or nil
   ui.say(("Marked %s at %.0f, %.0f."):format(name, x, y))
-  if C_Map.OpenWorldMap then C_Map.OpenWorldMap(map) elseif OpenWorldMap then OpenWorldMap(map) end
+  if quiet then -- nothing to open
+  elseif C_Map.OpenWorldMap then C_Map.OpenWorldMap(map) elseif OpenWorldMap then OpenWorldMap(map) end
   N.LayoutMap()
 end
 

@@ -75,6 +75,13 @@ end
 ---------------------------------------------------------------- what to do next, for Home
 local INK = {orange="ffa84300", yellow="ff806000", green="ff146b1a"}
 local WORDS = {orange="sure point", yellow="likely point", green="maybe a point"}
+-- "Murloc Oracle, Westfall (540 yards)": the closest place for a material
+local function place(id)
+  local at, kind = FF.Craft.Closest(id)
+  if not at then return end
+  local far = FF.Nodes.Distance(at)
+  return (kind == "spot" and "" or at.name..", ")..at.zone..(far and " ("..FF.Far(far, 10)..")" or "")
+end
 -- What you still miss for one of a recipe, each with where to get it. What you can farm comes first, then vendors, then the rest.
 -- A bar goes back to its ore, but only as far as you miss it: with enough ore in your bags it says to smelt.
 local function gather(r)
@@ -86,7 +93,7 @@ local function gather(r)
     local res = ui.resourceByItem[id]
     local mine = res and ui.skillOf(res.kind)
     if res and res.kind ~= "ench" and (res.kind == "cloth" or mine and mine >= res.skill) then
-      out[#out+1] = {rank=1, farm=true, text="Farm "..short.." "..K.name(id)..for_..": "..ui.zoneNames(res, 1)}
+      out[#out+1] = {rank=1, farm=true, id=id, text="Farm "..short.." "..K.name(id)..for_..": "..(place(id) or ui.zoneNames(res, 1))}
       return true
     end
     local b = not res and deep < 4 and K.basic(id)
@@ -96,11 +103,10 @@ local function gather(r)
       if not missing then out[#out+1] = {rank=0, farm=true, text="Make "..short.." "..K.name(id).." first: you have what it needs"} end
       return true
     end
-    local shop = FF.Craft.Sellers(id)[1]
-    if shop then
-      local far = FF.Nodes.Distance(shop)
-      out[#out+1] = {rank=2, at=shop, text="Buy "..short.." "..K.name(id)..for_..": "..shop.name..", "..shop.zone..(far and " ("..FF.Far(far, 10)..")" or "")}
-    else out[#out+1] = {rank=3, text="Get "..short.." "..K.name(id)..for_..": "..FF.Craft.Where(id)} end
+    local at, kind = FF.Craft.Closest(id)
+    if at and (not res or kind == "vendor") then
+      out[#out+1] = {rank=kind == "vendor" and 2 or 1, farm=kind ~= "vendor", id=id, text=(kind == "vendor" and "Buy " or "Farm ")..short.." "..K.name(id)..for_..": "..place(id)}
+    else out[#out+1] = {rank=3, id=id, text="Get "..short.." "..K.name(id)..for_..": "..FF.Craft.Where(id)} end
     return true
   end
   for _, m in ipairs(K.materials(r)) do add(m[1], m[2], nil, 0) end
@@ -186,9 +192,9 @@ function P.Next(prof, skill, max)
       if more then tip[#tip+1] = {more} end
     end
     for _, t in ipairs(g) do tip[#tip+1] = {t.text, t.farm} end
-    local shop = x.known and g[1] and g[1].at -- only something from a vendor is missing: the arrow takes you there
-    out[#out+1] = {name=(x.known and "Make " or "Learn ")..r.name.."  |c"..INK[x.c]..WORDS[x.c].."|r", note=note, title=r.name, tip=tip, track=shop ~= nil,
-      go=function() if shop and not IsShiftKeyDown() then FF.Craft.GoTo(shop)() else FF.Craft.OpenRecipe(r) end end}
+    local miss = x.known and x.can == 0 and g[1] and g[1].id or nil -- still missing something: its page, with the arrow on the closest place
+    out[#out+1] = {name=(x.known and "Make " or "Learn ")..r.name.."  |c"..INK[x.c]..WORDS[x.c].."|r", note=note, title=r.name, tip=tip, track=miss ~= nil and FF.Craft.Closest(miss) ~= nil, miss=miss,
+      go=function() if miss and not IsShiftKeyDown() then FF.Craft.Follow(miss) else FF.Craft.OpenRecipe(r) end end}
   end
   -- Not enough for now: what comes next
   table.sort(later, function(a, b)

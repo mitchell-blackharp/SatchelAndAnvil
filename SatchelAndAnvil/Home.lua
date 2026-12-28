@@ -76,7 +76,7 @@ local function build()
   c.go:SetScript("OnClick", function() ui.open("log") end)
   -- zones for you
   c = FF.Card(right, 14, -306, 334, 174); left.trips = c
-  c.title = ui.write(c, "GameFontNormal", 306); c.title:SetPoint("TOPLEFT", 14, -12); c.title:SetText("Good zones for you")
+  c.title = ui.write(c, "GameFontNormal", 306); c.title:SetPoint("TOPLEFT", 14, -12); c.title:SetText("What to do next")
   c.rows = {}
   for i = 1, 4 do
     local b = CreateFrame("Button", nil, c)
@@ -90,7 +90,7 @@ local function build()
         if not self.step.title then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.step.title)
         for _, t in ipairs(self.step.tip) do GameTooltip:AddLine(t[1], t[2] and 0.4 or 1, 1, t[2] and 0.4 or 1, true) end
-        GameTooltip:AddLine(self.step.track and "Click to track that vendor. Shift-click opens the recipe." or "Click to open it", 0.7, 0.7, 0.7); GameTooltip:Show()
+        GameTooltip:AddLine(self.step.track and "Click to track the closest place and see where else to get it. Shift-click opens the recipe." or self.step.miss and "Click to see where to get it. Shift-click opens the recipe." or "Click to open it", 0.7, 0.7, 0.7); GameTooltip:Show()
         return
       end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.zone)
@@ -262,7 +262,7 @@ function H.Show()
   local list, others, high, trade = {}, 0, false, false
   if zone then list, others, high, trade = allHere(zone) end
   local total = #list + others
-  c.sub:SetText(not zone and "I don't have notes on this place. Good zones for you are on the right."
+  c.sub:SetText(not zone and "I don't have notes on this place. What to do next is on the right."
     or total == 0 and (FF.zones[zone].town == "City" and "Nothing to gather, but check the vendors and trainers." or "I have no gathering notes for this place yet.")
     or not trade and "What you can find here" or #list == 0 and "Nothing here for your professions." or "For your professions"..(high and ". |cff9c1c10Red|r = the skill you still need" or ""))
   -- What doesn't fit, or belongs to professions you don't have, sits behind the last picture.
@@ -351,7 +351,7 @@ function H.Show()
   end
   for i = #list_ + 1, #c.picks do c.picks[i]:Hide() end
   c.all:SetShown(#list_ > 0); c.all:Choose(pick == nil)
-  c.title:SetText(pick and pick.name.." "..pick.level or "Good zones for you")
+  c.title:SetText(pick and pick.name.." "..pick.level or "What to do next")
   local zones, steps, first = nextUp(pick)
   if first then table.insert(zones or steps, 1, first) end
   for i, b in ipairs(c.rows) do

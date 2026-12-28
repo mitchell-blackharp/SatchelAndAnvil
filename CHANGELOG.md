@@ -1,6 +1,6 @@
 # Changes
 
-## 2.48.1
+## 2.48.2
 A big update: everything since 2.35.0.
 
 **New: farm routes**
@@ -14,6 +14,7 @@ A big update: everything since 2.35.0.
 
 **New: crafting**
 - Home: click one of your professions to see what raises it now. What to make, what you still miss for it and where to farm or buy that, or which recipe to learn: the closest trainer or vendor first, then quests, then drops with their auction price
+- Click one of those steps while something is still missing: the page of that material opens, and the arrow points to the closest place to get it. The page shows which place you are tracking
 - Craft from the book: a button on the recipe page opens the profession, then create one, a few or all
 - Show only your orange, yellow or green recipes
 - Recipe pages show what it costs to craft and the profit after the auction cut (with Auctionator)

@@ -8,7 +8,7 @@ local KINDS = {
   ench = {label="Enchanting", icon="Interface\\Icons\\Trade_Engraving", line=333, color="ffb9a0ff"}, -- not gathered in zones, so not in ORDER
 }
 local ORDER = {"herb","ore","skin","fish","cloth"}
-local BUILD = "2.48.1" -- the same as in Skin.lua, the first file
+local BUILD = "2.48.2" -- the same as in Skin.lua, the first file
 local RATING = {[3]={"Best",0.3,1,0.3},[2]={"Good",1,0.85,0.2},[1]={"Some",0.93,0.42,0.34}}
 local db, window, panel, minimapButton
 local selected -- the material whose pins are on the map
@@ -391,8 +391,8 @@ local function go(from, to)
 end
 local function back() go(history, ahead) end
 local function forward() go(ahead, history) end
-local function openResource(r)
-  resMode = "where"
+local function openResource(r, mode)
+  resMode = mode or "where"
   local i = spot(pagesOf[r.kind], r)
   if i then return open(r.kind, i, r) end
 end
@@ -699,6 +699,7 @@ local function showResource(r)
         if FF.fishing[z[1]] then t[#t+1] = "No escapes at skill "..FF.fishing[z[1]] end
         tip = #t > 0 and table.concat(t, ". ") or nil
       end
+      if FF.Craft.TrackedIn(r.item, z[1]) then tip = FF.Craft.TrackedText()..(tip and "\n"..tip or "") end
       b.tip:SetText(tip or "")
       local h = b.name:GetStringHeight() + 9 + (tip and b.tip:GetStringHeight() + 3 or 0)
       b:SetHeight(h); b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -y); b:Show()
@@ -1584,7 +1585,7 @@ f:SetScript("OnEvent", function(_, event, name)
         FF.Craft.OpenProf(name)
       end,
       INK = INK, FADED = FADED, resourceByItem = resourceByItem, listIcon = "Interface\\Icons\\INV_Misc_Bag_08",
-      open = open, openResource = openResource, fit = fitScroll, refresh = function() Refresh() end, updateMap = function() UpdateMap() end,
+      open = open, openResource = openResource, mapOf = mapIDFor, fit = fitScroll, refresh = function() Refresh() end, updateMap = function() UpdateMap() end,
       showWindow = function() if not window then buildWindow() end window:Show() end,
       showBook = function(ch) if not window then buildWindow() end window:Show(); openChapter(ch) end,
     }
