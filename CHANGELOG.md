@@ -5,7 +5,7 @@ A big update: everything since 2.35.0.
 
 **New: farm routes**
 - Routes go around steep hills and deep water in every zone, the new Forever ones included, and show what is uphill or a swim
-- The line always starts at you, on the map and the minimap, and is found again when you leave it
+- The route is drawn from where you stand to your next stop, on the map and the minimap. If you wander off, it finds a new way from there
 - With Find Herbs or Find Minerals on, stops with nothing on them are skipped, and the route leads you right onto what is up
 - The first thing you gather on a route starts a session for it. A small window shows your next stop, with a Cancel route button
 - A Start farm route button on every zone page, and a Farm routes button on the world map
