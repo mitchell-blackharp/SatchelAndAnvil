@@ -73,6 +73,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - Crafting something takes it off the list
 
 ## Skill up
+- **What to do next:** on Home, click one of your professions to see what raises it now: what to make and which ore or herb to farm for it, or which recipe to learn and where. The best chance of a skill point comes first
 - The cheapest way to raise a profession from your skill to 300: what to make, how many, what to learn first and every material you need
 - Goes by your auction prices, or by how few materials it takes if you don't use Auctionator
 

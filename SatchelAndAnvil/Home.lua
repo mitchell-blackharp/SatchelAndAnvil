@@ -84,8 +84,15 @@ local function build()
     ui.hover(b); b.sel:Hide()
     b.name = ui.write(b, "GameFontNormalSmall", 300); b.name:SetPoint("TOPLEFT", 5, -4)
     b.note = ui.write(b, "GameFontNormalSmall", 300, ui.FADED); b.note:SetPoint("TOPLEFT", 5, -18); b.note:SetWordWrap(false)
-    b:SetScript("OnClick", function(self) GameTooltip:Hide(); ui.openZonePage(self.zone) end)
+    b:SetScript("OnClick", function(self) GameTooltip:Hide(); if self.step then self.step.go() else ui.openZonePage(self.zone) end end)
     b:SetScript("OnEnter", function(self)
+      if self.step then
+        if not self.step.title then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.step.title)
+        for _, t in ipairs(self.step.tip) do GameTooltip:AddLine(t[1], t[2] and 0.4 or 1, 1, t[2] and 0.4 or 1, true) end
+        GameTooltip:AddLine("Click to open it", 0.7, 0.7, 0.7); GameTooltip:Show()
+        return
+      end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.zone)
       for _, w in ipairs(self.z.why) do GameTooltip:AddLine(w, 0.4, 1, 0.4) end
       if #self.z.names > 0 then GameTooltip:AddLine("Best to gather: "..table.concat(self.z.names, ", "), 1, 1, 1, true) end
@@ -94,15 +101,31 @@ local function build()
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     c.rows[i] = b
   end
+  -- All, and one picture per profession: what raises that one
+  c.all = FF.Button(c, "All", 34, 20); c.all:SetPoint("TOPRIGHT", -10, -8)
+  c.all:SetScript("OnClick", function() FF.Nodes.Me().next = nil; ui.refresh() end)
+  c.picks = {}
+end
+
+-- Every profession you have: {name, picture, skill, highest skill of your rank}
+local function trades()
+  local out = {}
+  for i = 1, 6 do
+    local p = GetProfessions and select(i, GetProfessions())
+    local name, icon, level, max
+    if p then name, icon, level, max = GetProfessionInfo(p) end
+    if name and level and (FF.recipeData[name] or name == "Fishing" or name == "Herbalism" or name == "Skinning") then out[#out+1] = {name=name, icon=icon, level=level, max=max or 300} end
+  end
+  return out
 end
 
 -- Materials in a zone that you can gather today, best and highest skill first.
-local function goodHere(zone)
+local function goodHere(zone, only)
   local out = {}
   for _, e in ipairs(ui.inZone[zone] or {}) do
     local mine = ui.skillOf(e.res.kind)
     local skip = e.res.kind == "cloth" and mine and e.res.skill < mine - 18
-    if mine and mine >= e.res.skill and not skip then out[#out+1] = e end
+    if mine and mine >= e.res.skill and not skip and (not only or e.res.kind == only) then out[#out+1] = e end
   end
   table.sort(out, function(a, b)
     if a.rating ~= b.rating then return a.rating > b.rating end
@@ -144,7 +167,7 @@ local function gain(res, mine)
 end
 -- Zones for your level, ranked by: does it raise your skill, is it on your list,
 -- and once a skill is full, what sells best.
-local function goodZones()
+local function goodZones(only)
   local level, mine = UnitLevel("player") or 1, UnitFactionGroup and UnitFactionGroup("player")
   local letter = mine == "Alliance" and "A" or mine == "Horde" and "H"
   local full, priced, top = {}, {}, 0
@@ -152,7 +175,7 @@ local function goodZones()
   local places = {}
   for name, z in pairs(FF.zones) do
     if not z.town and level >= z[1] - 1 and level <= z[2] + 4 and (not z[3] or not letter or z[3] == letter) then
-      places[name] = goodHere(name)
+      places[name] = goodHere(name, only)
       for _, e in ipairs(places[name]) do
         if full[e.res.kind] and priced[e.res] == nil then
           priced[e.res] = FF.Profit.Worth(e.res.item) or false
@@ -194,10 +217,36 @@ local function goodZones()
     if z.list > 0 then why[#why+1] = z.list.." on your list" end
     if z.sells then why[#why+1] = "Sells well" end
     z.why = why
-    out[#out+1] = z
+    if not only or #list > 0 then out[#out+1] = z end
   end
   table.sort(out, function(a, b) if a.s ~= b.s then return a.s > b.s end return a.zone < b.zone end)
   return out
+end
+
+-- Fishing goes up wherever you catch something. These zones let no fish get away at your skill, the hardest first.
+local function fishZones(skill)
+  local level, out = UnitLevel("player") or 1, {}
+  for zone, safe in pairs(FF.fishing) do
+    local z = FF.zones[zone]
+    if z and safe <= skill and not ui.theirZone(zone) and (z.town or level >= z[1] - 3) then out[#out+1] = {zone=zone, safe=safe, off=z.town and 99 or math.abs(level - (z[1]+z[2])/2)} end
+  end
+  table.sort(out, function(a, b) if a.safe ~= b.safe then return a.safe > b.safe end if a.off ~= b.off then return a.off < b.off end return a.zone < b.zone end)
+  local t = {}
+  for i = 1, math.min(4, #out) do
+    local x = out[i]
+    t[i] = {name=ui.inkZone(x.zone), note="No fish get away here from skill "..x.safe, tip={}, go=function() ui.openZonePage(x.zone) end}
+  end
+  return t
+end
+local KIND = {Herbalism="herb", Mining="ore", Skinning="skin"}
+-- What the box shows: a list of zones, or a list of steps
+local function nextUp(t)
+  if not t then return goodZones() end
+  local capped = t.level >= t.max and t.max < 300
+    and {name="Learn the next rank first", note="You can't get past "..t.max.." yet. Click to see who teaches it.", tip={}, go=function() FF.Craft.OpenTrainers(t.name) end} or nil
+  if KIND[t.name] then return goodZones(KIND[t.name]), nil, capped end
+  if t.name == "Fishing" then return nil, fishZones(t.level), capped end
+  return nil, FF.Plan.Next(t.name, t.level, t.max)
 end
 
 function H.Hide() if left then left:Hide(); right:Hide() end end
@@ -278,12 +327,41 @@ function H.Show()
   left.farm.stop:SetShown(on)
   left.farm.go:ClearAllPoints(); left.farm.go:SetPoint("BOTTOMLEFT", on and 174 or 120, 9)
   left.farm.play:SetText(label); left.farm.body:SetText(text)
-  -- zones
-  local zones = goodZones()
-  for i, b in ipairs(left.trips.rows) do
-    local z = zones[i]
+  -- what to do next
+  c = left.trips
+  local list_, pick = trades(), nil
+  for i, t in ipairs(list_) do
+    local b = c.picks[i]
+    if not b then
+      b = CreateFrame("Button", nil, c)
+      b:SetSize(22, 22); ui.hover(b); b.sel:SetColorTexture(0.75, 0.45, 0.1, 0.55)
+      b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(16, 16); b.icon:SetPoint("CENTER"); FF.Frame(b, b.icon, 2)
+      b:SetScript("OnClick", function(self) GameTooltip:Hide(); local m = FF.Nodes.Me(); m.next = m.next ~= self.trade.name and self.trade.name or nil; ui.refresh() end)
+      b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(self.trade.name.." "..self.trade.level)
+        GameTooltip:AddLine("What to do next to raise it", 1, 1, 1); GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      c.picks[i] = b
+    end
+    b.trade = t; b.icon:SetTexture(t.icon)
+    b:ClearAllPoints(); b:SetPoint("TOPRIGHT", -48 - (#list_ - i)*23, -7); b:Show()
+    if FF.Nodes.Me().next == t.name then pick = t end
+    b.sel:SetShown(pick == t)
+  end
+  for i = #list_ + 1, #c.picks do c.picks[i]:Hide() end
+  c.all:SetShown(#list_ > 0); c.all:Choose(pick == nil)
+  c.title:SetText(pick and pick.name.." "..pick.level or "Good zones for you")
+  local zones, steps, first = nextUp(pick)
+  if first then table.insert(zones or steps, 1, first) end
+  for i, b in ipairs(c.rows) do
+    local z = (zones or steps)[i]
     b:SetShown(z ~= nil)
-    if z then
+    b.step = z and z.go and z or nil
+    if b.step then
+      b.zone, b.z = nil, nil
+      b.name:SetText(z.name); b.note:SetText(z.note)
+    elseif z then
       b.zone = z.zone; b.name:SetText(ui.inkZone(z.zone))
       b.z = z
       b.note:SetText(#z.why > 0 and table.concat(z.why, ", "):gsub(" on your list", " on list")..": "..table.concat(z.names, ", ", 1, math.min(2, #z.names))

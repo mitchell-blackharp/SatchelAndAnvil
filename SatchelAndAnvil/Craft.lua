@@ -975,6 +975,8 @@ function C.From(r)
   local k = sourceOf(r)
   for _, g in ipairs(GROUPS) do if g[1] == k and k ~= "x" then return g[2] end end
 end
+-- How easy it is to get: 1 = a trainer, higher is harder. Nothing when no way is known.
+function C.Ease(r) load(); local k = sourceOf(r); for i, g in ipairs(GROUPS) do if g[1] == k and k ~= "x" then return i end end end
 -- What stands on the left page, line by line. Missing and Learn now are grouped by where a recipe comes from.
 local function lineup()
   local list = recipes()
@@ -1026,6 +1028,8 @@ function C.OpenRecipe(r)
     if o == r then view = r; return ui.open("craft", i) end
   end
 end
+-- The trainers of a profession, and for Fishing, Cooking and First Aid the books and quests
+function C.OpenTrainers(p) C.OpenProf(p); if FF.trainers[p] then teach = true; ui.refresh() end end
 -- Turning a page or picking a tab forgets the open recipe; the Recipes tab goes back to all professions.
 function C.Leave(chapter) view, teach = nil, nil; if chapter == "craft" then prof = nil end end
 

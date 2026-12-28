@@ -417,7 +417,7 @@ end
 -- An add-on can't go online, so everybody tells the version they have: to the guild, to the group, and in cities and inns to
 -- whoever is near. SAV1;2.31.0 = the release you have. Whoever has a newer one answers, once for everybody.
 local LINK = "https://www.curseforge.com/wow/addons/satchel-anvil"
-local RELEASED = {year=2026, month=12, day=28, hour=12} -- the day FF.release came out: change both together
+local RELEASED = {year=2026, month=12, day=29, hour=12} -- the day FF.release came out: change both together
 local heardNew -- the newest version anybody has told about
 local toldBy, toldAt, groupSize, rested = {}, {}, 0, false
 local HEAR = {GUILD=true, PARTY=true, RAID=true, INSTANCE_CHAT=true, YELL=true}

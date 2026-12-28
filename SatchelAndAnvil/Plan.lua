@@ -72,6 +72,111 @@ function P.Make(prof, from, to)
   return steps, s, total, guess
 end
 
+---------------------------------------------------------------- what to do next, for Home
+local INK = {orange="ffa84300", yellow="ff806000", green="ff146b1a"}
+local WORDS = {orange="sure point", yellow="likely point", green="maybe a point"}
+-- What to go and get for a recipe: the first thing you're short of, back to the ore or herb it starts with. all: every line, for the tooltip
+local function gather(r)
+  local out = {}
+  for _, m in ipairs(K.materials(r)) do
+    local id, need = m[1], m[2] - K.count(m[1])
+    if need > 0 then
+      local from, made = id, nil
+      for _ = 1, 4 do
+        local b = not ui.resourceByItem[from] and K.basic(from)
+        if not b or not b.mats[1] then break end
+        from, made = b.mats[1][1], id
+      end
+      local res = ui.resourceByItem[from]
+      local mine = res and ui.skillOf(res.kind)
+      if res and res.kind ~= "ench" and (res.kind == "cloth" or mine and mine >= res.skill) then
+        out[#out+1] = {farm=true, text="Farm "..K.name(from)..(made and " for "..K.name(made) or "")..": "..ui.zoneNames(res, 1)}
+      else out[#out+1] = {text="Get "..K.name(id)..": "..FF.Craft.Where(id)} end
+    end
+  end
+  table.sort(out, function(a, b) if (a.farm or false) ~= (b.farm or false) then return a.farm or false end return false end)
+  return out
+end
+-- Does the vendor only sell it to friends?
+local function needsRep(r)
+  local l = FF.Craft.LearnLines(r)[1]
+  return l and (l[1]:find("Friendly with") or l[1]:find("Honored with") or l[1]:find("Revered with") or l[1]:find("Exalted with")) and true or false
+end
+-- Up to four things that raise a crafting skill, the best chance of a skill point first: {name=, note=, tip={}, go=}
+function P.Next(prof, skill, max)
+  local out = {}
+  if skill >= TOP then return {{name="You're at the top", note="Nothing left to raise here. Click for what sells best.", tip={}, go=function() ui.open("gold") end}} end
+  if not FF.Craft.Read(prof) then
+    out[1] = {name="Open your "..prof.." window once", note="Then the book knows which recipes you have.", tip={}, go=function() FF.Craft.OpenProf(prof) end}
+  end
+  if skill >= max then
+    out[#out+1] = {name="Learn the next rank first", note="You can't get past "..max.." yet. Click to see who teaches it.", tip={}, go=function() FF.Craft.OpenTrainers(prof) end}
+  end
+  local list, later = {}, {}
+  for _, r in ipairs(K.all()) do
+    if r.prof == prof and r.skill > 0 and not r.name:find("^Transmute") and FF.Craft.Ups(r.spell) then
+      local known = K.known(r)
+      local ease = known and 0 or FF.Craft.CanLearn(r) and FF.Craft.Ease(r)
+      if ease then
+        local c = FF.Craft.Colour(r, skill)
+        if ODDS[c] then
+          -- Yours, trainers, vendors and quests come first, by their chance of a point. A drop only beats a small chance.
+          -- A vendor who wants reputation first sits in between.
+          local tier = ({orange=1, yellow=2, green=4})[c]
+          if ease > 3 then tier = tier + 2.5 elseif ease == 2 and needsRep(r) then tier = tier + 1.5 end
+          list[#list+1] = {r=r, c=c, known=known, ease=ease, tier=tier, can=known and FF.Craft.CanMake(r) or 0, cost=(cost(r))}
+        elseif c == "red" and ease > 0 then later[#later+1] = {r=r, ease=ease} end
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.tier ~= b.tier then return a.tier < b.tier end
+    if a.known ~= b.known then return a.known end -- what you can already do comes first
+    if (a.can > 0) ~= (b.can > 0) then return a.can > 0 end
+    if a.ease ~= b.ease then return a.ease < b.ease end
+    if a.cost ~= b.cost then return a.cost < b.cost end
+    return a.r.name < b.r.name
+  end)
+  -- Where to learn it. For a drop: its price at the auction house first, when a scan saw it there.
+  local function learn(x)
+    local l = FF.Craft.LearnLines(x.r)[1]
+    local t = l and l[1]:gsub("\n.*", "") or "No source known yet"
+    if x.ease > 3 then
+      for _, id in ipairs(FF.Craft.Scrolls(x.r)) do
+        local price = FF.Profit.PriceText(id)
+        if price then return "Auction house: "..price:gsub(" each", "", 1), t end
+      end
+    end
+    return t
+  end
+  for _, x in ipairs(list) do
+    if #out >= 4 then break end
+    local r, tip = x.r, {{WORDS[x.c]:gsub("^%l", string.upper).." at skill "..skill}}
+    local note, more
+    local g = gather(r)
+    if x.known then note = x.can > 0 and "You have what "..x.can.." of them need" or g[1] and g[1].text or "Click to make it"
+    else
+      note, more = learn(x); tip[#tip+1] = {note}
+      if more then tip[#tip+1] = {more} end
+    end
+    for _, t in ipairs(g) do tip[#tip+1] = {t.text, t.farm} end
+    out[#out+1] = {name=(x.known and "Make " or "Learn ")..r.name.."  |c"..INK[x.c]..WORDS[x.c].."|r", note=note, title=r.name, tip=tip, go=function() FF.Craft.OpenRecipe(r) end}
+  end
+  -- Not enough for now: what comes next
+  table.sort(later, function(a, b)
+    if (a.ease > 3) ~= (b.ease > 3) then return b.ease > 3 end
+    if a.r.skill ~= b.r.skill then return a.r.skill < b.r.skill end
+    if a.ease ~= b.ease then return a.ease < b.ease end
+    return a.r.name < b.r.name
+  end)
+  for _, x in ipairs(later) do
+    if #out >= 4 then break end
+    local r, note, more = x.r, learn(x)
+    out[#out+1] = {name="At "..r.skill..": learn "..r.name, note=note, title=r.name, tip={{note}, more and {more} or nil}, go=function() FF.Craft.OpenRecipe(r) end}
+  end
+  return out
+end
+
 ---------------------------------------------------------------- your professions
 local function mine()
   local out = {}
