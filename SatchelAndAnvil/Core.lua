@@ -8,7 +8,7 @@ local KINDS = {
   ench = {label="Enchanting", icon="Interface\\Icons\\Trade_Engraving", line=333, color="ffb9a0ff"}, -- not gathered in zones, so not in ORDER
 }
 local ORDER = {"herb","ore","skin","fish","cloth"}
-local BUILD = "2.48.0" -- the same as in Skin.lua, the first file
+local BUILD = "2.48.1" -- the same as in Skin.lua, the first file
 local RATING = {[3]={"Best",0.3,1,0.3},[2]={"Good",1,0.85,0.2},[1]={"Some",0.93,0.42,0.34}}
 local db, window, panel, minimapButton
 local selected -- the material whose pins are on the map

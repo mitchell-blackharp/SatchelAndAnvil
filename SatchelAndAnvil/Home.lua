@@ -90,7 +90,7 @@ local function build()
         if not self.step.title then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.step.title)
         for _, t in ipairs(self.step.tip) do GameTooltip:AddLine(t[1], t[2] and 0.4 or 1, 1, t[2] and 0.4 or 1, true) end
-        GameTooltip:AddLine("Click to open it", 0.7, 0.7, 0.7); GameTooltip:Show()
+        GameTooltip:AddLine(self.step.track and "Click to track that vendor. Shift-click opens the recipe." or "Click to open it", 0.7, 0.7, 0.7); GameTooltip:Show()
         return
       end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.zone)

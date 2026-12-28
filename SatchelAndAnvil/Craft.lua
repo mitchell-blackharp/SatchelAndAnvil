@@ -389,6 +389,7 @@ local function sellers(id)
   end
   return out
 end
+C.Sellers = sellers
 -- Short text on where to get a material.
 local function where(id)
   local r = resource(id)

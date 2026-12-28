@@ -75,32 +75,51 @@ end
 ---------------------------------------------------------------- what to do next, for Home
 local INK = {orange="ffa84300", yellow="ff806000", green="ff146b1a"}
 local WORDS = {orange="sure point", yellow="likely point", green="maybe a point"}
--- What to go and get for a recipe: the first thing you're short of, back to the ore or herb it starts with. all: every line, for the tooltip
+-- What you still miss for one of a recipe, each with where to get it. What you can farm comes first, then vendors, then the rest.
+-- A bar goes back to its ore, but only as far as you miss it: with enough ore in your bags it says to smelt.
 local function gather(r)
   local out = {}
-  for _, m in ipairs(K.materials(r)) do
-    local id, need = m[1], m[2] - K.count(m[1])
-    if need > 0 then
-      local from, made = id, nil
-      for _ = 1, 4 do
-        local b = not ui.resourceByItem[from] and K.basic(from)
-        if not b or not b.mats[1] then break end
-        from, made = b.mats[1][1], id
-      end
-      local res = ui.resourceByItem[from]
-      local mine = res and ui.skillOf(res.kind)
-      if res and res.kind ~= "ench" and (res.kind == "cloth" or mine and mine >= res.skill) then
-        out[#out+1] = {farm=true, text="Farm "..K.name(from)..(made and " for "..K.name(made) or "")..": "..ui.zoneNames(res, 1)}
-      else out[#out+1] = {text="Get "..K.name(id)..": "..FF.Craft.Where(id)} end
+  local function add(id, need, made, deep)
+    local short = need - K.count(id)
+    if short <= 0 then return false end
+    local for_ = made and " for "..K.name(made) or ""
+    local res = ui.resourceByItem[id]
+    local mine = res and ui.skillOf(res.kind)
+    if res and res.kind ~= "ench" and (res.kind == "cloth" or mine and mine >= res.skill) then
+      out[#out+1] = {rank=1, farm=true, text="Farm "..short.." "..K.name(id)..for_..": "..ui.zoneNames(res, 1)}
+      return true
     end
+    local b = not res and deep < 4 and K.basic(id)
+    if b and b.mats[1] then
+      local times, missing = math.ceil(short/(K.yield[id] or 1)), false
+      for _, m in ipairs(b.mats) do if add(m[1], m[2]*times, id, deep + 1) then missing = true end end
+      if not missing then out[#out+1] = {rank=0, farm=true, text="Make "..short.." "..K.name(id).." first: you have what it needs"} end
+      return true
+    end
+    local shop = FF.Craft.Sellers(id)[1]
+    if shop then
+      local far = FF.Nodes.Distance(shop)
+      out[#out+1] = {rank=2, at=shop, text="Buy "..short.." "..K.name(id)..for_..": "..shop.name..", "..shop.zone..(far and " ("..FF.Far(far, 10)..")" or "")}
+    else out[#out+1] = {rank=3, text="Get "..short.." "..K.name(id)..for_..": "..FF.Craft.Where(id)} end
+    return true
   end
-  table.sort(out, function(a, b) if (a.farm or false) ~= (b.farm or false) then return a.farm or false end return false end)
+  for _, m in ipairs(K.materials(r)) do add(m[1], m[2], nil, 0) end
+  for i, x in ipairs(out) do x.i = i end
+  table.sort(out, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.i < b.i end)
   return out
 end
--- Does the vendor only sell it to friends?
-local function needsRep(r)
-  local l = FF.Craft.LearnLines(r)[1]
-  return l and (l[1]:find("Friendly with") or l[1]:find("Honored with") or l[1]:find("Revered with") or l[1]:find("Exalted with")) and true or false
+-- The best way to learn a recipe from where you are: the line of the book, and how far it is in yards.
+-- Vendors who want reputation first only count when there's no other. Third value: true when that's all there is.
+local function nearest(r)
+  local best, far, rep, how
+  for _, l in ipairs(FF.Craft.LearnLines(r)) do
+    -- 1 = trainer or vendor, 2 = quest and the like, 3 = drop: an easier kind always wins
+    local kind = (l[1]:find("^Trainer: ") or l[1]:find("^Vendor: ")) and 1 or l[1]:find("^Drop: ") and 3 or 2
+    local wants = (l[1]:find("Friendly with") or l[1]:find("Honored with") or l[1]:find("Revered with") or l[1]:find("Exalted with")) and true or false
+    local d = l[3] and FF.Nodes.Distance(l[3]) -- nothing on the other continent
+    if not best or kind < how or kind == how and (rep and not wants or rep == wants and d and (not far or d < far)) then best, far, rep, how = l, d, wants, kind end
+  end
+  return best, far, rep, how
 end
 -- Up to four things that raise a crafting skill, the best chance of a skill point first: {name=, note=, tip={}, go=}
 function P.Next(prof, skill, max)
@@ -123,8 +142,11 @@ function P.Next(prof, skill, max)
           -- Yours, trainers, vendors and quests come first, by their chance of a point. A drop only beats a small chance.
           -- A vendor who wants reputation first sits in between.
           local tier = ({orange=1, yellow=2, green=4})[c]
-          if ease > 3 then tier = tier + 2.5 elseif ease == 2 and needsRep(r) then tier = tier + 1.5 end
-          list[#list+1] = {r=r, c=c, known=known, ease=ease, tier=tier, can=known and FF.Craft.CanMake(r) or 0, cost=(cost(r))}
+          local line, far, rep, how
+          if not known then line, far, rep, how = nearest(r) end
+          if ease > 3 then tier = tier + 2.5 elseif how == 1 and rep then tier = tier + 1.5 end
+          -- Trainers and vendors are as easy as each other: the closest first
+          list[#list+1] = {r=r, c=c, known=known, ease=ease, group=how == 1 and 2 or math.max(3, ease), line=line, far=far, tier=tier, can=known and FF.Craft.CanMake(r) or 0, cost=(cost(r))}
         elseif c == "red" and ease > 0 then later[#later+1] = {r=r, ease=ease} end
       end
     end
@@ -133,14 +155,18 @@ function P.Next(prof, skill, max)
     if a.tier ~= b.tier then return a.tier < b.tier end
     if a.known ~= b.known then return a.known end -- what you can already do comes first
     if (a.can > 0) ~= (b.can > 0) then return a.can > 0 end
-    if a.ease ~= b.ease then return a.ease < b.ease end
+    if a.group ~= b.group then return a.group < b.group end
+    if (a.far ~= nil) ~= (b.far ~= nil) then return a.far ~= nil end
+    if a.far and a.far ~= b.far then return a.far < b.far end
     if a.cost ~= b.cost then return a.cost < b.cost end
     return a.r.name < b.r.name
   end)
   -- Where to learn it. For a drop: its price at the auction house first, when a scan saw it there.
   local function learn(x)
-    local l = FF.Craft.LearnLines(x.r)[1]
-    local t = l and l[1]:gsub("\n.*", "") or "No source known yet"
+    local l, far = x.line, x.far
+    if not l then l, far = nearest(x.r) end
+    local t = l and (l.trainer and l[3] and "Trainer: "..l[3].name..", "..l[3].zone or l[1]:gsub("\n.*", "")) or "No source known yet"
+    if far then t = FF.Far(far, 10).." away. "..t end
     if x.ease > 3 then
       for _, id in ipairs(FF.Craft.Scrolls(x.r)) do
         local price = FF.Profit.PriceText(id)
@@ -160,7 +186,9 @@ function P.Next(prof, skill, max)
       if more then tip[#tip+1] = {more} end
     end
     for _, t in ipairs(g) do tip[#tip+1] = {t.text, t.farm} end
-    out[#out+1] = {name=(x.known and "Make " or "Learn ")..r.name.."  |c"..INK[x.c]..WORDS[x.c].."|r", note=note, title=r.name, tip=tip, go=function() FF.Craft.OpenRecipe(r) end}
+    local shop = x.known and g[1] and g[1].at -- only something from a vendor is missing: the arrow takes you there
+    out[#out+1] = {name=(x.known and "Make " or "Learn ")..r.name.."  |c"..INK[x.c]..WORDS[x.c].."|r", note=note, title=r.name, tip=tip, track=shop ~= nil,
+      go=function() if shop and not IsShiftKeyDown() then FF.Craft.GoTo(shop)() else FF.Craft.OpenRecipe(r) end end}
   end
   -- Not enough for now: what comes next
   table.sort(later, function(a, b)
