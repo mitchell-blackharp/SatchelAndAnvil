@@ -70,37 +70,77 @@ local function note(p, t)
   p.y = p.y + l:GetStringHeight() + 8
 end
 
----------------------------------------------------------------- choosing the fishing key
-local fish = {}
+---------------------------------------------------------------- choosing keys
+-- Whoever asks has: show() draws its button and words, take(key) uses the key. take returns true to keep asking.
 local ONLY = {LSHIFT=1, RSHIFT=1, LCTRL=1, RCTRL=1, LALT=1, RALT=1, LMETA=1, RMETA=1, UNKNOWN=1, PRINTSCREEN=1}
-local function fishShow()
+local catcher, asking
+local function ask(who)
+  if who and InCombatLockdown and InCombatLockdown() then ui.say("You can't choose a key in a fight.") return end
+  local was = asking
+  asking = who
+  if who and not catcher then
+    catcher = CreateFrame("Frame", nil, UIParent); catcher:SetFrameStrata("FULLSCREEN_DIALOG"); catcher:EnableKeyboard(true); catcher:Hide()
+    catcher:SetScript("OnKeyDown", function(_, key)
+      if ONLY[key] or not asking then return end
+      local for_ = asking
+      if key ~= "ESCAPE" then
+        key = (IsAltKeyDown() and "ALT-" or "")..(IsControlKeyDown() and "CTRL-" or "")..(IsShiftKeyDown() and "SHIFT-" or "")..key
+        if for_.take(key) then for_.show() return end
+      end
+      ask(nil)
+    end)
+    FF.keyCatcher = catcher
+  end
+  if catcher then catcher:SetShown(who ~= nil) end
+  if was and was ~= who then was.show() end
+  if who then who.show() end
+end
+local function keyButton(b, who, key)
+  b:SetText(asking == who and "Press a key now..." or key and "Key: "..key or "Choose a key")
+  b:Choose(asking == who)
+end
+local fish = {}
+function fish.show()
   local key = set.fishKey
   local does = key and FF.Live.KeyDoes(key)
-  fish.set:SetText(fish.set.asking and "Press a key now..." or key and "Key: "..key or "Choose a key")
-  fish.set:Choose(fish.set.asking and true or false); fish.clear:SetShown(key ~= nil and not fish.set.asking)
+  keyButton(fish.set, fish, key); fish.clear:SetShown(key ~= nil and asking ~= fish)
   fish.note:SetText("One key to cast and to reel in, so you don't have to click the bobber. It only works like this with a fishing pole in your hand."
     ..(does and " Otherwise "..key.." is: "..does.."." or ""))
 end
-local catcher
-local function fishAsk(on)
-  if on and InCombatLockdown and InCombatLockdown() then ui.say("You can't choose a key in a fight.") return end
-  if not catcher then
-    if not on then return end
-    catcher = CreateFrame("Frame", nil, UIParent); catcher:SetFrameStrata("FULLSCREEN_DIALOG"); catcher:EnableKeyboard(true); catcher:Hide()
-    catcher:SetScript("OnKeyDown", function(_, key)
-      if ONLY[key] then return end
-      fishAsk(false)
-      if key ~= "ESCAPE" then
-        key = (IsAltKeyDown() and "ALT-" or "")..(IsControlKeyDown() and "CTRL-" or "")..(IsShiftKeyDown() and "SHIFT-" or "")..key
-        FF.Live.FishKey(key)
-      end
-      fishShow()
-    end)
-    fish.catcher = catcher; FF.keyCatcher = catcher
+function fish.take(key) FF.Live.FishKey(key) end
+
+-- The key that opens the book is one of the game's own key bindings, so it shows in the game's Key Bindings too.
+local ACTION = "SATCHELANDANVIL_TOGGLE"
+local book = {}
+local function bookKey() local good, key = pcall(GetBindingKey, ACTION); return good and key or nil end
+local function saveKeys() pcall(function() SaveBindings(GetCurrentBindingSet()) end) end
+-- Lets go of the keys it has now, and gives back what one of them did before.
+local function freeBook()
+  for _ = 1, 4 do
+    local key = bookKey()
+    if not key then break end
+    local was = db.bookKeyWas and db.bookKeyWas[key]
+    pcall(SetBinding, key, was)
   end
-  fish.set.asking = on or nil
-  catcher:SetShown(on and true or false)
-  fishShow()
+  db.bookKeyWas = nil
+end
+function book.show()
+  local key = bookKey()
+  if asking ~= book then book.sure = nil end
+  keyButton(book.set, book, key); book.clear:SetShown(key ~= nil and asking ~= book)
+  book.note:SetText(book.sure and book.sure.." is already: "..(FF.Live.KeyDoes(book.sure) or "something else")..". Press it again to use it for the book, or press another key."
+    or "One key to open and close this book. Escape cancels.")
+end
+function book.take(key)
+  if InCombatLockdown and InCombatLockdown() then ui.say("You can't change a key in a fight.") return end
+  local good, does = pcall(GetBindingAction, key)
+  does = good and type(does) == "string" and does ~= "" and does or nil
+  if does == ACTION then return end
+  if does and book.sure ~= key then book.sure = key return true end -- it has a job already: ask first
+  freeBook()
+  if does then db.bookKeyWas = {[key]=does} end
+  pcall(SetBinding, key, ACTION); saveKeys()
+  ui.say(key.." opens and closes the book now.")
 end
 
 ---------------------------------------------------------------- the pages
@@ -164,34 +204,33 @@ function BUILD.farm(l, r)
   group(l, "Farm mode")
   check(l, "window", "Show the farm window", "Counts what you gather and what it's worth while a farm session runs.")
   check(l, "auto", "Start when I gather", "Begins a session by itself as soon as you gather something.")
+  check(l, "routeFarm", "Start on a farm route", "The first thing you gather on a route starts a session for it. It ends when the route does. The farm window then shows your next stop and a button to cancel the route.")
   step(l, "farmSize", "Window size", 10, 60, 160, "%")
   step(l, "farmBack", "Window background", 10, 0, 100, "%")
-  group(l, "Your guild")
-  check(l, "guildShare", "Share my professions with my guild", "Fills the Guild page. Guildies with this add-on see your level, professions and recipes, and you see theirs. Off means neither.")
-  check(l, "shareBoxes", "Share finds with my guild", "Books in your guild quietly tell each other what came out of which lockbox, which beasts gave which leather, what trainers teach, which enemies drop good gear and where enemies stand, so the lists fill up faster. Off means you don't send or receive.")
-  group(r, "After dying")
-  note(r, "Dying switches Find Herbs and Find Minerals off. Pick which one to switch back on for this character.")
+  group(l, "After dying")
+  note(l, "Dying switches Find Herbs and Find Minerals off. Pick which one to switch back on for this character.")
   local x = 18
   for _, f in ipairs({{"off", "Neither", 64}, {"herb", "Find Herbs", 86}, {"ore", "Find Minerals", 102}}) do
-    finders[f[1]] = button(r, f[2], f[3], x, r.y, function()
+    finders[f[1]] = button(l, f[2], f[3], x, l.y, function()
       FF.Nodes.Me().finder = f[1] ~= "off" and f[1] or nil
       FF.Live.FindAgain(true); ui.refresh()
     end)
     x = x + f[3] + 3
   end
-  r.y = r.y + 30
+  l.y = l.y + 30
   group(r, "Fishing")
   fish.note = ui.write(r, "GameFontNormalSmall", 310, ui.FADED); fish.note:SetPoint("TOPLEFT", 20, -r.y)
   r.y = r.y + 42
-  fish.set = button(r, "", 150, 18, r.y, function() fishAsk(not fish.set.asking) end)
-  fish.clear = button(r, "Remove", 70, 172, r.y, function() fishAsk(false); FF.Live.FishKey(nil); ui.refresh() end)
-  fish.set:SetScript("OnHide", function() fishAsk(false) end)
+  fish.set = button(r, "", 150, 18, r.y, function() ask(asking ~= fish and fish or nil) end)
+  fish.clear = button(r, "Remove", 70, 172, r.y, function() ask(nil); FF.Live.FishKey(nil); ui.refresh() end)
+  fish.set:SetScript("OnHide", function() if asking == fish then ask(nil) end end)
   r.y = r.y + 30
   check(r, "lureSay", "Tell me when my lure runs out", "With a sound, and which lures you still have.")
   check(r, "splash", "Hear the splash better", "While you fish, music and background sounds go quiet and effects play at this volume. Your own sound settings come back when you stop.")
   step(r, "splashVol", "Effects volume", 10, 10, 100, "%")
   group(r, "Farm routes")
   check(r, "routeHills", "Go around hills and water", "Shows what is uphill (orange) or a swim (blue) too.")
+  check(r, "routeSmart", "Skip stops with nothing there", "With Find Herbs or Find Minerals on, the minimap shows what is up. The route skips empty stops, and leads you right onto what is there before it goes on.")
   step(r, "routeWide", "Line thickness", 1, 1, 8, "")
   step(r, "routeReach", "Next stop when this close", 5, 15, 100, FF.Far)
   note(r, "Pick a bigger distance when you ride fast, a smaller one when you walk.")
@@ -203,6 +242,16 @@ function BUILD.book(l, r)
   check(l, "backButton", "Show a Back button", "Mouse buttons 4 and 5 already go back and forward, as in a web browser. For a mouse without them.")
   check(l, "mats", "Open when I click a material", "Works in the game's own profession window. The book opens on where to get that material.")
   check(l, "portraits", "Show faces", "Enemies, vendors and trainers get their own portrait instead of a plain icon.")
+  group(l, "Key for the book")
+  book.note = ui.write(l, "GameFontNormalSmall", 310, ui.FADED); book.note:SetPoint("TOPLEFT", 20, -l.y)
+  l.y = l.y + 30
+  book.set = button(l, "", 150, 18, l.y, function() ask(asking ~= book and book or nil) end)
+  book.clear = button(l, "Remove", 70, 172, l.y, function()
+    if InCombatLockdown and InCombatLockdown() then ui.say("You can't change a key in a fight.") return end
+    ask(nil); freeBook(); saveKeys(); ui.refresh()
+  end)
+  book.set:SetScript("OnHide", function() if asking == book then ask(nil) end end)
+  l.y = l.y + 30
   group(r, "Tooltips")
   check(r, "tips", "Add info to tooltips", "Hover over an item or enemy anywhere in the game. Pick what you want to see:")
   check(r, "tipList", "What my list still needs")
@@ -211,6 +260,9 @@ function BUILD.book(l, r)
   check(r, "tipFarm", "Where to farm it")
   check(r, "tipEnch", "What it disenchants into", "On green, blue and purple gear, when one of your characters is an enchanter.")
   check(r, "tipMob", "Cloth and leather on enemies", "Hover over an enemy to see which cloth it drops, or which leather you can skin from it.")
+  group(r, "Your guild")
+  check(r, "guildShare", "Share my professions with my guild", "Fills the Guild page. Guildies with this add-on see your level, professions and recipes, and you see theirs. Off means neither.")
+  check(r, "shareBoxes", "Share finds with my guild", "Books in your guild quietly tell each other what came out of which lockbox, which beasts gave which leather, what trainers teach, which enemies drop good gear and where enemies stand, so the lists fill up faster. Off means you don't send or receive.")
 end
 local people = {}
 function BUILD.me(l, r)
@@ -296,7 +348,8 @@ function S.Show()
   for k, b in pairs(styles) do b:Choose(set.style == k) end
   local pick = FF.Nodes.Me().finder or "off"
   for k, b in pairs(finders) do b:Choose(k == pick) end
-  if fish.set then fishShow() end
+  if fish.set then fish.show() end
+  if book.set then book.show() end
   for k, v in pairs(steps) do v[1]:SetText(type(v[2]) == "function" and v[2](set[k]) or set[k]..v[2]) end
   for _, q in ipairs(preview) do FF.Nodes.Dress(q[1], q[2], q[3], math.min(set.size, 30), set.alpha, nil, q[4]) end
   if legend then

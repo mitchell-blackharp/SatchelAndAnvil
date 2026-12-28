@@ -364,6 +364,22 @@ local function look(x, y, found)
     end
   end
 end
+-- A place of your own has one item, a place from the book can have a few.
+local function shows(n, found)
+  if n.item then return found[n.item] end
+  for _, i in ipairs(n.items or {}) do if i.item and found[i.item] then return true end end
+end
+local function familiar(n)
+  if n.item then return known(n.item) end
+  for _, i in ipairs(n.items or {}) do if i.item and known(i.item) then return true end end
+end
+-- For routes. true: it's up, false: it isn't, nothing: can't tell
+function L.There(n)
+  local l, now = live[n], GetTime()
+  if not l or not set.live or L.Finding(n.kind) == false then return end
+  if l.up and now - l.up < 8 then return true end
+  if l.miss >= 2 and now - (l.at or 0) < 45 then return false end
+end
 -- pins: the places on the minimap now, as {node, x, y, yards away}. Looks at a few per call.
 local turn, seen, reach = 0, {}, 60
 function L.Look(pins, perYard)
@@ -386,16 +402,16 @@ function L.Look(pins, perYard)
       local good = pcall(function()
         for _, d in ipairs({{0,0}, {off,0}, {-off,0}, {0,off}, {0,-off}}) do
           look((cx+p[2]+d[1])*scale, (cy+p[3]+d[2])*scale, found)
-          if found[n.item] then break end
+          if shows(n, found) then break end
         end
       end)
       if not good then break end
-      if found[n.item] then
+      if shows(n, found) then
         l.up, l.miss, n.gone = now, 0, nil
         seen[n.kind] = true
         reach = math.max(reach, p[4])
       -- "Not there" only counts once the minimap has shown me one of these, from this far.
-      elseif seen[n.kind] and p[4] <= reach and known(n.item) then
+      elseif seen[n.kind] and p[4] <= reach and familiar(n) then
         l.miss = l.miss + 1
         if l.miss >= 2 then l.up = nil; n.gone = time() end
       end

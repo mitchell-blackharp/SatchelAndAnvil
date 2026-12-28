@@ -32,7 +32,9 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Auction price:** with Auctionator, every herb, ore, leather, fish, cloth and enchanting material shows its price
 - **Hover over an enemy** to see which cloth it drops or which leather you can skin from it
 - **Lockboxes:** where they drop, the Lockpicking they need, who can open them and what can be inside. The book keeps track of what you and your guildies with this add-on found in them (sharing can be switched off)
-- **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map with the **Farm routes** button. The arrow leads you from stop to stop, and the route is drawn on your minimap too. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out
+- **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map with the **Farm routes** button. The arrow leads you from stop to stop, and the route is drawn on your minimap too. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out. Start one from the map, a herb or ore page, or a zone page
+- **Smart stops:** with Find Herbs or Find Minerals on, a route skips stops where nothing is up, and leads you right onto what is there
+- **Route session:** the first thing you gather on a route starts counting your loot, with a small window that shows the next stop and a Cancel route button
 - **Around hills and water:** in every zone, the new Forever ones included, routes go around steep hills and deep water, and show what is uphill or a swim. Made from the game's own terrain; bridges, tunnels and buildings are not in it
 - **Is it up?** With Find Herbs or Find Minerals on, places near you light up when the node is there and fade when it's gone
 - **In the world:** the herb or vein near you gets a glow and an icon, only for professions you have
@@ -53,6 +55,8 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Trainers:** every profession lists its trainers, nearest first. Click one for a pin on the map
 - **Quest recipes:** click the quest to see every quest before it, which ones you did, and track the next one
 - **Where enemies stand:** track an enemy for a recipe or material, and its portrait shows on every place it stands, on the map and minimap (989 enemies, places from Classic). It learns new places from every enemy you or your guildies loot
+- **Craft from the book:** open a profession once with a button on the recipe page, then create one, a few or all you have materials for
+- **Skill-up colours:** show only your orange, yellow or green recipes
 - **Track a missing recipe:** an arrow on your screen points to the nearest vendor, trainer or enemy, with the distance
 - **Faces:** enemies, vendors and trainers are shown with their own portrait
 - **Click any material** to see how to get it: which profession makes it, which vendors sell it, and which enemies drop it, with levels, zones and an arrow to them
@@ -74,6 +78,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 
 ## Guild
 - See which guildies with this add-on can make what: professions, skill, recipes and Lockpicking
+- A recipe page tells who in your guild can make it, or that nobody you know of can
 - Search for a recipe or player, show only who is online, and whisper them from the page
 - You can switch the sharing off in Settings
 
@@ -104,7 +109,7 @@ Everything here can be switched off in the add-on's Settings, and your old setti
 - **Hear the splash better** (off by default) changes the effects, music, ambience and dialog volume while you fish
 
 ## What it shares
-With your own guild only, and only between people who have this add-on: your level, professions and recipes, and what you find in lockboxes, from skinning, at trainers and as gear drops, and where the enemies you looted stood. Both can be switched off under Settings, Farming.
+With your own guild only, and only between people who have this add-on: your level, professions and recipes, and what you find in lockboxes, from skinning, at trainers and as gear drops, and where the enemies you looted stood. Both can be switched off under Settings, Book and tooltips.
 
 The add-on also tells its own version number, and nothing else, to your guild, your group and people near you in cities and inns. That is how it can say when a newer version is out.
 
@@ -113,7 +118,7 @@ The add-on also tells its own version number, and nothing else, to your guild, y
 - `/satchel copper`: look something up
 - `/satchel minimap`: show or hide the minimap button
 
-You can also set a key under Key Bindings.
+You can also pick a key for the book under Settings, Book and tooltips.
 
 ## Credits
 Recipe data is built from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) and [pfQuest](https://github.com/shagu/pfQuest), both under the MIT License (see [LICENSES.txt](SatchelAndAnvil/LICENSES.txt)).

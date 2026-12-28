@@ -569,6 +569,29 @@ function G.Makers(r)
   end
   return out
 end
+-- When nobody can: what I know about that, in a line and a smaller one. Nothing without a guild, or with the sharing off.
+function G.Nobody(r)
+  if not me or not sharing() then return end
+  readRoster()
+  local line, have, unsure = nil, 0, 0
+  for _, p in ipairs(FF.Craft.Profs) do if p[1] == r.prof then line = p[2] end end
+  if not line then return end
+  for _, m in ipairs(everyone()) do
+    if m.who ~= myKey() and m.x.profs and m.x.profs[line] then
+      have = have + 1
+      if not m.x.lists[line] then unsure = unsure + 1 end
+    end
+  end
+  if have == 0 then return "Nobody I know of", "No guildie with this add-on has "..r.prof.."." end
+  local one = have == 1
+  local note = (one and "One guildie" or have.." guildies").." with this add-on "..(one and "has " or "have ")..r.prof
+  if unsure == have then note = note..", but I don't know their recipes yet."
+  else
+    note = note..(one and ", but not this recipe." or ", but none I know of has this recipe.")
+    if unsure > 0 then note = note.." I don't know the recipes of "..unsure.." of them yet." end
+  end
+  return "Nobody I know of", note
+end
 function G.Openers(skill)
   if not me or not guild() then return {} end
   readRoster()

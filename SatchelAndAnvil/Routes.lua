@@ -90,6 +90,7 @@ end
 local ways = setmetatable({}, {__mode="k"}) -- per stop: the way to the one after it
 local corner = {} -- the top left of each zone map: everything else is measured from there
 local lead -- the way from you to the next stop
+local onto -- the herb or vein the minimap shows at that stop: then the way goes right onto it
 local dirty -- something new to draw
 local TINT = {up="ffff9a40", water="ff6fb8ff"}
 local function around(r) return r and db.icons.routeHills and FF.Ways.Knows(r.map) or false end
@@ -139,23 +140,30 @@ local function ahead(pts, k, first)
   for i, s in ipairs(out) do out[i] = name(s.kind, s.d) end
   if #out > 0 then return "Ahead: "..table.concat(out, ", then ") end
 end
+-- Where you are on a zone's map, right now. Nothing when you're somewhere else.
+local function hereOn(map)
+  corner[map] = corner[map] or {map=map, x=0, y=0}
+  local north, west = FF.Nodes.Offset(corner[map])
+  if not north then return end
+  local w, h = FF.Nodes.MapSize(map)
+  local x, y = west/w, north/h
+  if x >= 0 and y >= 0 and x <= 1 and y <= 1 then return {x=x, y=y}, w, h end
+end
 -- Leads you along the way instead of straight at the stop.
 local function guide(r)
   local goal = me.goal
   goal.turn, goal.left, goal.note = nil, nil, nil
   if not around(r) then lead = nil return end
-  corner[r.map] = corner[r.map] or {map=r.map, x=0, y=0}
-  local north, west = FF.Nodes.Offset(corner[r.map])
-  if not north then lead = nil return end
-  local w, h = FF.Nodes.MapSize(r.map)
-  local here, to, now = {x=west/w, y=north/h}, r.pts[r.at], GetTime()
-  if here.x < 0 or here.y < 0 or here.x > 1 or here.y > 1 then lead = nil return end
-  local lost = lead and now - lead.since > 4 and (lead.off and lead.off > 60 or lead.failed and now - lead.since > 10)
+  local here, w, h = hereOn(r.map)
+  if not here then lead = nil return end
+  local to, now = onto or r.pts[r.at], GetTime()
+  -- Off the way: look for the fastest one from where you are now.
+  local lost = lead and not lead.busy and now - lead.since > 1.5 and (lead.off and lead.off > 20 or lead.failed and now - lead.since > 10)
   if not lead or lead.to ~= to or lost then
-    local new = {to=to, since=now, pts=lead and lead.to == to and lead.pts or nil}
+    local new = {to=to, since=now, busy=true, pts=lead and lead.to == to and lead.pts or nil}
     lead = new
     FF.Ways.Speed()
-    FF.Ways.Ask(r.map, here, to, function(pts) new.pts = pts; new.failed = pts == nil; dirty = true end, true)
+    FF.Ways.Ask(r.map, here, to, function(pts) new.pts = pts; new.busy = nil; new.failed = pts == nil; dirty = true end, true)
   end
   local pts = lead.pts
   if not pts or #pts < 2 then return end
@@ -185,8 +193,61 @@ local function guide(r)
   goal.left, goal.note = left, ahead(pts, seg + 1, rest)
 end
 
+---------------------------------------------------------------- is it there?
+-- With Find Herbs or Find Minerals on, the minimap shows what's up. Then the route skips stops with nothing on them,
+-- and leads you right onto what is there before it goes on.
+local spotsOf = setmetatable({}, {__mode="k"}) -- per stop: the places it stands for
+local function placesOf(r, p)
+  local s = spotsOf[p]
+  if s and GetTime() - s.at < 10 then return s end
+  local w, h = FF.Nodes.MapSize(r.map)
+  s = {at=GetTime()}
+  for _, n in ipairs(FF.Nodes.Places(r.zone, r.map, r.key)) do
+    if n.kind ~= "fish" and ((n.x-p.x)*w)^2 + ((n.y-p.y)*h)^2 <= (p.r and p.r + 5 or 20)^2 then s[#s+1] = n end
+  end
+  spotsOf[p] = s
+  return s
+end
+-- The places of your next few stops, for the look at the minimap
+function R.Watch()
+  local r = me and me.route
+  if not r or not db.icons.routeSmart then return end
+  local out = {}
+  for i = 0, math.min(2, #r.pts - 1) do
+    for _, n in ipairs(placesOf(r, r.pts[(r.at - 1 + i) % #r.pts + 1])) do out[#out+1] = n end
+  end
+  return out
+end
+-- What the minimap says about a stop: the nearest one that's up, or false when there's nothing, or nothing when I can't tell.
+local function present(r, p)
+  if not db.icons.routeSmart then return end
+  local best, near
+  local list = placesOf(r, p)
+  local gone = #list > 0
+  for _, n in ipairs(list) do
+    local up = FF.Live.There(n)
+    if up then
+      local d = FF.Nodes.Distance({map=r.map, x=n.x, y=n.y})
+      if d and (not near or d < near) then best, near = n, d end
+    end
+    if up ~= false then gone = false end
+  end
+  if best then return best, near end
+  if gone then return false end
+end
+
+-- You picked something: that one is done, even before the minimap forgets it.
+function R.Picked(map, x, y, kind)
+  local r = me.route
+  if not r or map ~= r.map then return end
+  local w, h = FF.Nodes.MapSize(map)
+  for _, n in ipairs(placesOf(r, r.pts[r.at])) do
+    if n.kind == kind and ((n.x-x)*w)^2 + ((n.y-y)*h)^2 < 225 then FF.Live.Picked(n) end
+  end
+end
 ---------------------------------------------------------------- walking it
 local function aim()
+  onto = nil
   local r = me.route
   local p = r.pts[r.at]
   me.goal = {map=r.map, x=p.x, y=p.y, zone=r.zone, name=("%s  %d/%d"):format(r.name, r.at, #r.pts), route=true}
@@ -194,10 +255,10 @@ local function aim()
 end
 function R.Active() return me and me.route end
 function R.Stop()
-  me.route = nil; lead = nil
+  me.route = nil; lead, onto = nil, nil
   FF.Ways.Clear()
   if me.goal and me.goal.route then me.goal = nil end
-  FF.Nodes.Retarget(); ui.updateMap()
+  FF.Nodes.Retarget(); ui.updateMap(); FF.Nodes.RouteEnded()
 end
 function R.Next(step)
   local r = me.route
@@ -232,18 +293,38 @@ function R.LeaveOut(i)
   ui.say(p.r and "That spot is left out from now on. Bring it back with the Farm routes button on the map." or "That stop is taken out of the route.")
 end
 function R.GoTo(i) local r = me.route; if r and r.pts[i] then r.at = i; aim(); FF.Nodes.LayoutMap() end end
-function R.Start(zone, map, name, pts)
-  local r = {zone=zone, map=map, name=name, pts={}, at=1}
+-- kind: herb, ore or fish. Nothing = a route for everything.
+function R.Start(zone, map, name, pts, kind, key)
+  if me.route then me.route = nil; FF.Nodes.RouteEnded() end
+  local r = {zone=zone, map=map, name=name, pts={}, at=1, kind=kind, key=key}
   for i, p in ipairs(pts) do r.pts[i] = {x=p.x, y=p.y, r=p.r} end
-  local near -- begin with the place nearest to you
+  local near = {} -- begin with the place nearest to you
   for i, p in ipairs(r.pts) do
     local d = FF.Nodes.Distance({map=map, x=p.x, y=p.y})
-    if d and (not near or d < near) then near = d; r.at = i end
+    if d then near[#near+1] = {i=i, d=d} end
   end
+  table.sort(near, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.i < b.i end)
+  if near[1] then r.at = near[1].i end
   FF.Ways.Clear(); lead = nil
   me.route = r
+  -- The nearest in a straight line can be behind a hill: of the closest few, take the one you reach first.
+  local here = around(r) and hereOn(map)
+  if here and near[2] then
+    local first, best, bestAt, open = r.at, nil, nil, math.min(4, #near)
+    FF.Ways.Speed()
+    for k = open, 1, -1 do
+      local i = near[k].i
+      FF.Ways.Ask(map, here, r.pts[i], function(pts)
+        open = open - 1
+        local long = pts and 0
+        for _, p in ipairs(pts or {}) do long = long + (p.d or 0)*(p.kind == "water" and 1.5 or p.kind == "up" and 1.1 or 1) end
+        if long and (not best or long < best) then best, bestAt = long, i end
+        if open == 0 and bestAt and bestAt ~= first and me.route == r and r.at == first then r.at = bestAt; aim(); dirty = true end
+      end, true)
+    end
+  end
   prepare(r)
-  aim(); ui.updateMap()
+  aim(); ui.updateMap(); FF.Nodes.Changed()
   ui.say(("%s: %d stops in %s. The arrow leads the way. Click it to skip a stop, shift-click it to leave that spot out for good, right-click it to end the route."):format(name, #pts, zone))
 end
 local edit, showWay -- the route you are drawing: {map, zone, pts}
@@ -256,16 +337,26 @@ local function tick()
   local r = me.route
   if not r then return end
   if not (me.goal and me.goal.route) then -- you picked something else to track
-    me.route = nil; FF.Nodes.LayoutMap()
+    me.route = nil; FF.Nodes.LayoutMap(); FF.Nodes.RouteEnded()
     return
   end
-  -- Also counts when you cut a corner and reach one of the next stops first.
-  for i = 0, math.min(3, #r.pts - 1) do
-    local p = r.pts[(r.at - 1 + i) % #r.pts + 1]
-    local d = FF.Nodes.Distance({map=r.map, x=p.x, y=p.y})
-    if d and d < db.icons.routeReach then return R.Next(i + 1) end
+  local there = present(r, r.pts[r.at])
+  if there == false then return R.Next() end -- nothing up at this stop
+  if there then
+    -- Something is up: the arrow and the line go to that very place, until it's picked or you skip it.
+    if onto ~= there then onto = there; me.goal.x, me.goal.y = there.x, there.y; FF.Nodes.Retarget() end
+  else
+    if onto then aim() end
+    -- Also counts when you cut a corner and reach one of the next stops first.
+    for i = 0, math.min(3, #r.pts - 1) do
+      local p = r.pts[(r.at - 1 + i) % #r.pts + 1]
+      local d = FF.Nodes.Distance({map=r.map, x=p.x, y=p.y})
+      if d and d < db.icons.routeReach then return R.Next(math.max(1, i)) end
+    end
   end
   prepare(r); guide(r)
+  -- With the map open, the line keeps up with you.
+  if WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame:GetMapID() == r.map then R.Layout(WorldMapFrame.ScrollContainer.Child, r.map) end
 end
 
 ---------------------------------------------------------------- the line on the map
@@ -278,18 +369,26 @@ local function pieces(r, put)
     local c = KIND[kind or ""]
     if c then put(a, b, c[1], c[2], c[3], now) elseif now then put(a, b, 0.3, 1, 0.3, now) else put(a, b, 1, 0.82, 0.2, now) end
   end
-  local go = around(r) and lead and lead.pts and lead.seg and lead.to == r.pts[r.at or 0] and lead or nil
+  local go = around(r) and lead and lead.pts and lead.seg and (lead.to == r.pts[r.at or 0] or r == me.route and onto and lead.to == onto) and lead or nil
+  -- The line to your next stop always starts at you.
+  local here, w, h
+  if r == me.route and r ~= edit then here, w, h = hereOn(r.map) end
   for i = 1, n >= 3 and n or n - 1 do
     local q = i % n + 1
-    if not (go and q == r.at) then
+    if not ((go or here) and q == r.at) then
       local pts = wayFrom(r, i)
       if pts then for k = 2, #pts do piece(pts[k-1], pts[k], pts[k].kind, q == r.at) end
       else piece(r.pts[i], r.pts[q], nil, q == r.at) end
     end
   end
   if go then
-    for k = go.seg + 1, #go.pts do piece(k == go.seg + 1 and go.from or go.pts[k-1], go.pts[k], go.pts[k].kind, true) end
-  end
+    local from = go.from
+    if here then
+      -- Close to the way: straight on to its next bend. Further off: first back to it, until the new way is there.
+      if ((here.x-from.x)*w)^2 + ((here.y-from.y)*h)^2 > 225 then piece(here, from, nil, true) else from = here end
+    end
+    for k = go.seg + 1, #go.pts do piece(k == go.seg + 1 and from or go.pts[k-1], go.pts[k], go.pts[k].kind, true) end
+  elseif here then piece(here, onto or r.pts[r.at], nil, true) end
 end
 -- What the colours of the lines mean, beside the Farm routes button
 local legend
@@ -557,7 +656,9 @@ local function entry(i)
   menu.rows[i] = b
   return b
 end
-function R.Menu(zone, map, parent, stay)
+-- book: {frame=, open=} when it hangs on a page of the book. open() then shows the zone's map before something starts there.
+function R.HideMenu(zone) if menu and menu.book and menu.zone ~= zone then menu:Hide() end end
+function R.Menu(zone, map, parent, stay, book)
   if not menu then
     menu = CreateFrame("Frame", "SatchelAndAnvilRoutes", WorldMapFrame, "BackdropTemplate")
     ui.skin(menu, 0.92); menu:SetWidth(232); menu:SetFrameLevel(4200); menu:EnableMouse(true); menu:SetClampedToScreen(true)
@@ -565,16 +666,26 @@ function R.Menu(zone, map, parent, stay)
     local b = FF.Button(menu, "x", 22, 20); b:SetPoint("TOPRIGHT", -6, -5); b:SetScript("OnClick", function() menu:Hide() end)
     menu:Hide()
   end
-  if menu:IsShown() and menu.map == map and not stay then menu:Hide() return end
-  menu.map = map
+  if stay then book = menu.book end
+  if menu:IsShown() and menu.map == map and menu.book == book and not stay then menu:Hide() return end
+  menu.map, menu.zone, menu.book = map, zone, book
+  local host = book and book.frame or WorldMapFrame
+  if menu.host ~= host then menu.host = host; menu:SetParent(host) end
+  menu:SetFrameStrata(book and "FULLSCREEN_DIALOG" or host:GetFrameStrata()); menu:SetFrameLevel(book and book.level or 4200)
   -- Beside the zone box, or above the button that stands on the map by itself
   menu:ClearAllPoints()
-  if parent.place then menu:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", 0, 4) else menu:SetPoint("TOPLEFT", parent, "TOPRIGHT", 4, 0) end
+  if book then menu:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", 0, 4)
+  elseif parent.place then menu:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", 0, 4) else menu:SetPoint("TOPLEFT", parent, "TOPRIGHT", 4, 0) end
   menu.title:SetText("Farm routes")
   local y, n = 32, 0
-  local function add(label, go, del, share)
+  local function add(label, go, del, share, here)
     n = n + 1
     local b = entry(n)
+    if book and not here then -- these need the map
+      local go_, share_ = go, share
+      go = go and function() menu:Hide(); book.open(); go_() end
+      share = share and function() menu:Hide(); book.open(); share_() end
+    end
     b.name:SetText(label); b.go = go; b:EnableMouse(go ~= nil)
     b.x:SetShown(del ~= nil); b.x:SetScript("OnClick", del)
     b.share:SetShown(share ~= nil); b.share:SetScript("OnClick", share); b.name:SetWidth(share and 138 or 180)
@@ -584,10 +695,10 @@ function R.Menu(zone, map, parent, stay)
     return function()
       local pts = R.Plan(zone, map, key)
       if not pts then ui.say("I know too few places for that here.") return end
-      menu:Hide(); R.Start(zone, map, name, pts)
+      menu:Hide(); R.Start(zone, map, name, pts, key and (ui.resourceByItem[key] and ui.resourceByItem[key].kind or "fish") or nil, key)
     end
   end
-  if me.route then add("|cffed6b57Stop: "..me.route.name.."|r", function() menu:Hide(); R.Stop() end)
+  if me.route then add("|cffed6b57Stop: "..me.route.name.."|r", function() menu:Hide(); R.Stop() end, nil, nil, true)
     local r = me.route
     add("Share this route", function() menu:Hide(); FF.Share.Open(WorldMapFrame, r.map, r.zone, r.name, r.pts) end); y = y + 6 end
   add("|cffffd100Best loop for|r")
@@ -595,12 +706,20 @@ function R.Menu(zone, map, parent, stay)
   if all then add("Everything I can gather", begin(zone.." route")) end
   for _, c in ipairs(list) do add(c.label, begin(c.name.." route", c.key)) end
   if not all and #list == 0 then add("|cffaaaaaaNothing here for your professions|r") end
+  -- You fish, but there's no loop for it: say why.
+  local fish = false
+  for _, c in ipairs(list) do if FF.schoolSpots[c.key] then fish = true end end
+  if ui.skillOf("fish") and db.icons.fish and not fish then
+    local any, spots = false, false
+    for _, zones in pairs(FF.schoolSpots) do if zones[zone] then any = true; if #zones[zone] >= 3 then spots = true end end end
+    add("|cffaaaaaa"..(not any and "No fishing schools here" or spots and "Its fishing schools: see Gather, Fish" or "Schools here, but no places known").."|r")
+  end
   local left = db.routeSkip[map] or {}
   if #left > 0 then
     add("|cffaaaaaa"..(#left == 1 and "Bring back the spot I left out" or "Bring back "..#left.." spots I left out").."|r", function()
       db.routeSkip[map] = nil
       ui.say("All spots count again. Start the route once more to include them."); R.Menu(zone, map, parent, true)
-    end)
+    end, nil, nil, true)
   end
   y = y + 6; add("|cffffd100My own routes|r")
   local mine = db.routes[map] or {}
@@ -621,7 +740,7 @@ function R.Menu(zone, map, parent, stay)
   menu:SetHeight(y + 10); menu:Show()
 end
 function R.MapChanged(map)
-  if menu and menu.map ~= map then menu:Hide() end
+  if menu and not menu.book and menu.map ~= map then menu:Hide() end
   if pad then local on = edit ~= nil and edit.map == map; pad:SetShown(on); bar:SetShown(on) end
 end
 function R.Login(shared, saved, mine)

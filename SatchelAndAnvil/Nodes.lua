@@ -17,7 +17,7 @@ local BONUS = {[249391]=true, [249425]=true, [12363]=true, [2452]=true, [8153]=t
   [249399]=true, [249424]=true, [249274]=true, [11514]=true, [249426]=true, [248819]=true, [248820]=true}
 FF.BONUS = BONUS
 local DEFAULTS = {map=true, mini=true, herb=true, ore=true, fish=true, style="item",
-  size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, book=100,
+  size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, routeFarm=true, routeSmart=true, book=100,
   near=true, live=true, world=true, zoneMap=true, zoneWorld=false, spots=false, mats=true, tips=true, tipList=true, tipAlts=true, tipUses=true, tipFarm=true, tipEnch=true, tipMob=true, guildShare=true, onTop=false, hideFight=false, hideInst=true, backButton=false, mineOnly=true, routeLine=true, routeMini=true, routeHills=true,
   routeWide=3, routeReach=35, minibutton=true, arrow=100, vendor=true, coolSay=true, levelSay=true, lureSay=true, metric=false, splash=false, splashVol=100, dealSay=true, takeRoutes=true, shareBoxes=true, farmSize=100, farmBack=60, portraits=true}
 N.Defaults = DEFAULTS
@@ -163,7 +163,8 @@ local function elapsed()
   return s.time + (s.since and (GetTime() - s.since) or 0)
 end
 function N.Start()
-  me.session = me.session or {time=0, items={}, hits={}}
+  me.session = me.session or {time=0, items={}, hits={}, route=me.route and me.route.name}
+  if me.route then me.route.quiet = nil end
   me.session.since = me.session.since or GetTime()
   N.Changed()
 end
@@ -174,6 +175,7 @@ function N.Pause()
 end
 function N.End()
   me.session = nil
+  if me.route then me.route.quiet = true end -- you ended it yourself, so this route doesn't start another one
   N.Changed()
 end
 local function clock(t)
@@ -266,6 +268,11 @@ local fished = {} -- cloth that came up on a fishing line is already in that cou
 local function commit(kind, items, map, x, y, pool, name)
   counted = true
   tally(db.totals, kind, items); tally(me.totals, kind, items)
+  -- The first pick on a farm route starts a session that belongs to the route, and ends with it.
+  local r = me.route
+  if r and set.routeFarm and not session() and not r.quiet and map == r.map and kind ~= "skin" and (not r.kind or r.kind == kind) then
+    me.session = {time=0, items={}, hits={}, since=GetTime(), route=r.name}
+  end
   if set.auto and not session() then me.session = {time=0, items={}, hits={}, since=GetTime()} end
   if session() and session().since then tally(session(), kind, items); N.Zone(kind, items) end
   if kind ~= "skin" and map then
@@ -273,6 +280,7 @@ local function commit(kind, items, map, x, y, pool, name)
     n.n = n.n + 1
     n.last = time()
     FF.Live.Picked(n)
+    FF.Routes.Picked(map, x, y, kind)
     if name then FF.Live.Learn(name, n.item) end
     if pool then n.pool = pool end
   end
@@ -834,6 +842,27 @@ local function glide()
   end
   FF.Routes.LayoutMini(yards, half, cos, sin)
 end
+-- What to look for on the minimap: the places you see there, and those of your route's next stops.
+local function watched()
+  local more = FF.Routes.Watch()
+  if not more or #more == 0 then return inView end
+  local map, px, py = position()
+  if not map or not me.route or map ~= me.route.map then return inView end
+  local out, had = {}, {}
+  for i, v in ipairs(inView) do out[i] = v; had[v[1]] = true end
+  local w, h = mapSize(map)
+  local yards, half, cos, sin = miniView()
+  perYard = half/yards
+  for _, n in ipairs(more) do
+    local east, north = (n.x-px)*w, (py-n.y)*h
+    local away = math.sqrt(east*east + north*north)
+    if not had[n] and away < yards*0.9 then
+      had[n] = true
+      out[#out+1] = {n, (east*cos - north*sin)*perYard, (east*sin + north*cos)*perYard, away}
+    end
+  end
+  return out
+end
 -- The enemy you track, on the minimap
 local function layoutMobMini(map, px, py)
   local g, list = trackedMob()
@@ -941,9 +970,29 @@ local function zoneList()
   table.sort(out, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.zone < b.zone end)
   return out
 end
-local function drawFarm()
+-- The route is over: so is the session that began with it. Says once what it brought.
+function N.RouteEnded()
   local s = session()
-  if not (s and set.window) then if farm then farm:Hide() end return end
+  if s and s.route then
+    local t, v = elapsed(), worth(s, elapsed())
+    if hits(s) + cloths(s) > 0 then ui.say(s.route.." ended after "..clock(t)..": "..headline(s, t):gsub("^%l", string.upper)..(v and ". "..v or "")..".") end
+    me.session = nil
+  end
+  N.Changed()
+end
+local function routeLine(r)
+  local p = r.pts[r.at]
+  local d = me.goal and me.goal.route and me.goal.left or p and N.Distance({map=r.map, x=p.x, y=p.y})
+  return ("Stop %d of %d%s"):format(r.at, #r.pts, d and ", "..FF.Far(d, 5) or "")
+end
+local function farmHead()
+  local s, r = session(), me.route
+  farm.head:SetText(s and (s.route and "Route  " or "Farming  ")..clock(elapsed()) or "Farm route")
+  if r then farm.route:SetText(r.name.."\n|cffffffff"..routeLine(r).."|r") end
+end
+local function drawFarm()
+  local s, r = session(), me.route
+  if not ((s or r and set.routeFarm) and set.window) then if farm then farm:Hide() end return end
   if not farm then
     farm = CreateFrame("Frame", "SatchelAndAnvilSession", FF.Host, "BackdropTemplate")
     farm:SetWidth(210); farm:SetFrameStrata("LOW"); ui.skin(farm, 0.6)
@@ -953,22 +1002,24 @@ local function drawFarm()
     FF.Drag(farm, "farm")
     farm.head = ui.text(farm, "GameFontNormal", 190); farm.head:SetPoint("TOPLEFT", 10, -9)
     farm.body = ui.text(farm, "GameFontHighlightSmall", 192); farm.body:SetPoint("TOPLEFT", 10, -28)
+    farm.route = ui.text(farm, "GameFontNormalSmall", 192); farm.route:SetPoint("TOPLEFT", 10, -28)
     local function button(label, x, w, f)
       local b = FF.Button(farm, label, w, 20)
       b:SetPoint("BOTTOMLEFT", x, 7); b:SetScript("OnClick", f)
       return b
     end
     farm.play = button("Pause", 8, 64, function() if session() and session().since then N.Pause() else N.Start() end end)
-    button("End", 74, 50, function() N.End() end)
-    button("Book", 126, 54, function() ui.showBook("log") end)
+    farm.stop = button("End", 74, 50, function() N.End() end)
+    farm.log = button("Book", 126, 54, function() ui.showBook("log") end)
+    farm.cancel = button("Cancel route", 8, 172, function() FF.Routes.Stop() end)
     local wait = 0
     farm:SetScript("OnUpdate", function(_, dt)
       wait = wait + dt
-      if wait >= 1 then wait = 0; farm.head:SetText("Farming  "..clock(elapsed())) end
+      if wait >= 1 then wait = 0; farmHead() end
     end)
   end
-  local t = {"|cffaaaaaa"..headline(s, elapsed()).."|r"}
-  local w = worth(s, elapsed())
+  local t = {s and "|cffaaaaaa"..headline(s, elapsed()).."|r" or r.quiet and "|cffaaaaaaNot counting. Click Start to count again.|r" or "|cffaaaaaaCounting starts with the first thing you gather.|r"}
+  local w = s and worth(s, elapsed())
   if w then t[#t+1] = "|cffffd100"..w.."|r" end
   for _, x in ipairs(summary(s)) do
     if #t >= 22 then t[#t+1] = "|cffaaaaaamore in the book|r" break end
@@ -977,11 +1028,17 @@ local function drawFarm()
       t[#t+1] = ("|cff%02x%02x%02x%s|r"):format(c[1]*255, c[2]*255, c[3]*255, x.head)
     else t[#t+1] = ("|T%s:14:14|t %s |cffffd100x%d|r"):format(tostring(itemIcon(x.id)), itemName(x.id), x.n) end
   end
-  farm.head:SetText("Farming  "..clock(elapsed())); farm.body:SetText(table.concat(t, "\n"))
-  farm.play:SetText(s.since and "Pause" or "Resume")
+  farm.body:SetText(table.concat(t, "\n"))
+  farmHead()
+  farm.play:SetText(not s and "Start" or s.since and "Pause" or "Resume"); farm.stop:SetEnabled(s ~= nil)
+  -- On a route: its name and next stop on top, and a button below to leave it.
+  local top = r and 32 + farm.route:GetStringHeight() or 28
+  farm.route:SetShown(r ~= nil); farm.cancel:SetShown(r ~= nil)
+  farm.body:ClearAllPoints(); farm.body:SetPoint("TOPLEFT", 10, -top)
+  for b, x in pairs({[farm.play]=8, [farm.stop]=74, [farm.log]=126}) do b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT", x, r and 30 or 7) end
   farm:SetScale(set.farmSize/100); FF.Layer(farm)
   if farm.SetBackdropColor then farm:SetBackdropColor(0.05, 0.05, 0.07, set.farmBack/100) end
-  FF.Hang(farm); farm:SetHeight(farm.body:GetStringHeight() + 64); farm:Show()
+  FF.Hang(farm); farm:SetHeight(farm.body:GetStringHeight() + top + (r and 59 or 36)); farm:Show()
 end
 
 ---------------------------------------------------------------- chapter: journal
@@ -1237,7 +1294,7 @@ function N.RouteChoices(zone, map)
       local q = rateOf(zone, r.item)
       local name = (r.name:gsub("^Raw ", ""))
       local c = RATE[q]
-      out[#out+1] = {key=key, name=name, q=q, label=("|cff%02x%02x%02x%s|r"):format(c[1]*255, c[2]*255, c[3]*255, name)}
+      out[#out+1] = {key=key, name=name, q=q, label=("|cff%02x%02x%02x%s|r"):format(c[1]*255, c[2]*255, c[3]*255, r.kind == "fish" and name.." schools" or name)}
     end
   end
   table.sort(out, function(a, b) if a.q ~= b.q then return a.q > b.q end return a.name < b.name end)
@@ -1409,7 +1466,7 @@ function N.Login(shared, saved)
       if session() and session().since then local z = here(); if z then z.time = z.time + spent end end
       spent = 0
     end
-    if wait >= 0.1 then wait = 0; layoutMini(); FF.Routes.LayoutMini(miniView()); FF.Live.Look(inView, perYard)
+    if wait >= 0.1 then wait = 0; layoutMini(); FF.Routes.LayoutMini(miniView()); FF.Live.Look(watched(), perYard)
     else glide() end
   end)
   drawFarm()

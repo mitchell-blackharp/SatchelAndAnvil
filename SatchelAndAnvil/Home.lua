@@ -70,6 +70,8 @@ local function build()
   c.body = ui.write(c, "GameFontNormalSmall", 306, ui.FADED); c.body:SetPoint("TOPLEFT", 14, -32)
   c.play = FF.Button(c, "", 104, 22); c.play:SetPoint("BOTTOMLEFT", 12, 9)
   c.play:SetScript("OnClick", function() FF.Nodes.PlayPause(); ui.refresh() end)
+  c.stop = FF.Button(c, "End", 50, 22); c.stop:SetPoint("BOTTOMLEFT", 120, 9)
+  c.stop:SetScript("OnClick", function() FF.Nodes.End(); ui.refresh() end)
   c.go = FF.Button(c, "Journal", 72, 22); c.go:SetPoint("BOTTOMLEFT", 120, 9)
   c.go:SetScript("OnClick", function() ui.open("log") end)
   -- zones for you
@@ -272,6 +274,9 @@ function H.Show()
   end
   -- farm
   local label, text = FF.Nodes.Status()
+  local on = FF.Nodes.Me().session ~= nil -- End only shows while a session runs or is paused
+  left.farm.stop:SetShown(on)
+  left.farm.go:ClearAllPoints(); left.farm.go:SetPoint("BOTTOMLEFT", on and 174 or 120, 9)
   left.farm.play:SetText(label); left.farm.body:SetText(text)
   -- zones
   local zones = goodZones()

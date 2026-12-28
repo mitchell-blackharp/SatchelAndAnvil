@@ -8,7 +8,7 @@ local KINDS = {
   ench = {label="Enchanting", icon="Interface\\Icons\\Trade_Engraving", line=333, color="ffb9a0ff"}, -- not gathered in zones, so not in ORDER
 }
 local ORDER = {"herb","ore","skin","fish","cloth"}
-local BUILD = "2.45.0" -- the same as in Skin.lua, the first file
+local BUILD = "2.47.0" -- the same as in Skin.lua, the first file
 local RATING = {[3]={"Best",0.3,1,0.3},[2]={"Good",1,0.85,0.2},[1]={"Some",0.93,0.42,0.34}}
 local db, window, panel, minimapButton
 local selected -- the material whose pins are on the map
@@ -498,7 +498,7 @@ local function startRoute(r)
   local zone, map, key = routeZone(r)
   local pts = zone and FF.Routes.Plan(zone, map, key)
   if not pts then say("I know too few places for a route.") return end
-  FF.Routes.Start(zone, map, (r.name:gsub("^Raw ", "")).." route", pts)
+  FF.Routes.Start(zone, map, (r.name:gsub("^Raw ", "")).." route", pts, r.school and "fish" or r.kind, key)
   openZone(zone); UpdateMap(); window:Hide()
 end
 -- How many places a herb or vein can come up in a zone: 289, "289 known spots". Nothing for zones without Classic data.
@@ -711,6 +711,7 @@ local function showResource(r)
   window.want:ClearAllPoints(); window.want:SetPoint("BOTTOMLEFT", ench and 14 or 113, 12); FF.Craft.WantButton(window.want, r.item)
 end
 
+local book_ -- where the route menu hangs when you open it from a zone's page
 local function showZone(zone)
   window.icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01"); window.icon:Show()
   window.title:SetText(zone)
@@ -725,6 +726,13 @@ local function showZone(zone)
   window.modes:Show()
   for k, b in pairs(window.modes.b) do b:Choose(k == mode) end
   window.map:SetText("Open map"); window.map:Show()
+  -- A route, when there's something here for your professions
+  FF.Routes.HideMenu(zone)
+  local map = mapIDFor(zone)
+  local all, choices = false, {}
+  if map then all, choices = FF.Nodes.RouteChoices(zone, map) end
+  window.route.res, window.route.zone = nil, zone
+  window.route:SetShown(all or #choices > 0 or map and #(db.routes and db.routes[map] or {}) > 0 or false)
   if mode ~= "gather" then
     return FF.Craft.ShowZone(zone, mode == "missing", 106)
   end
@@ -781,6 +789,7 @@ local function draw()
   window.lead:Hide(); if window.toFish then window.toFish:Hide() end; window.resTabs:Hide(); window.route:Hide(); window.want:Hide()
   window.title:SetText(""); window.info:SetText(""); window.hint:SetText(""); window.empty:SetText("")
   if GROUP[chapter] then lastGather = chapter end
+  if chapter ~= "zone" then FF.Routes.HideMenu() end
   for k, t in pairs(window.tabs) do
     local on = k == chapter or (k == "gather" and GROUP[chapter]) or false
     t.bg:SetTexture(FF.MEDIA..(on and "TabOn" or "Tab")); t:SetHeight(on and 46 or 42)
@@ -910,6 +919,10 @@ local function buildWindow()
     local n = text(t, "GameFontNormalSmall"); n:SetPoint("LEFT", 29, 2); n:SetText(c[2])
     local hl = t:CreateTexture(nil, "HIGHLIGHT"); hl:SetPoint("TOPLEFT", 6, -6); hl:SetPoint("BOTTOMRIGHT", -6, 8); hl:SetColorTexture(1,0.85,0.5,0.12)
     t:SetScript("OnClick", function() openChapter(c[1] == "gather" and lastGather or c[1]) end)
+    if c[1] == "guild" then
+      t.cloth = t:CreateTexture(nil, "BORDER"); t.cloth:SetAllPoints(ic); t.cloth:Hide()
+      t.pic, t.plain = ic, c[3]
+    end
     window.tabs[c[1]] = t
   end
   -- the small icons inside Gather
@@ -1026,7 +1039,13 @@ local function buildWindow()
   end)
   window.want:SetScript("OnLeave", function() GameTooltip:Hide() end)
   window.route = FF.Button(R, "Start farm route", 112, 24); window.route:SetPoint("BOTTOMLEFT", 232, 12)
-  window.route:SetScript("OnClick", function(self) startRoute(self.res) end)
+  window.route:SetScript("OnClick", function(self)
+    if self.res then return startRoute(self.res) end
+    local zone = self.zone
+    book_ = book_ or {frame=window, level=R:GetFrameLevel() + 80}
+    book_.open = function() openZone(zone); UpdateMap(); window:Hide() end
+    FF.Routes.Menu(zone, mapIDFor(zone), self, nil, book_)
+  end)
   window.lead = write(window.scroll.child, "GameFontNormalSmall", 304, FADED); window.lead:SetPoint("TOPLEFT", 4, -3)
   -- the two tabs of a herb, ore and so on
   local T = CreateFrame("Frame", nil, R); T:SetSize(330, 24); window.resTabs = T
@@ -1039,6 +1058,19 @@ local function buildWindow()
   window.hint = write(R, "GameFontNormalSmall", 180, FADED); window.hint:SetPoint("LEFT", R, "BOTTOMLEFT", 130, 24)
 
   -- "For me" carries your own face.
+  -- The Guild tab carries your guild's own emblem, on the colour of its tabard.
+  local function emblem()
+    local t = window.tabs.guild
+    local draw = rawget(_G, "SetSmallGuildTabardTextures")
+    local good, info = pcall(function() return IsInGuild() and C_GuildInfo.GetGuildTabardInfo("player") end)
+    if good and draw and type(info) == "table" and info.emblemFileID and info.backgroundColor and pcall(draw, "player", t.pic) then
+      local r, g, b = info.backgroundColor:GetRGB()
+      t.cloth:SetColorTexture(r, g, b, 1); t.cloth:Show(); t.own = true
+    elseif t.own then
+      t.own = nil; t.cloth:Hide()
+      t.pic:SetTexture(t.plain); t.pic:SetTexCoord(0, 1, 0, 1); t.pic:SetVertexColor(1, 1, 1)
+    end
+  end
   local function face()
     if not SetPortraitTexture then return end
     window.face:SetTexCoord(0, 1, 0, 1); SetPortraitTexture(window.face, "player")
@@ -1046,8 +1078,8 @@ local function buildWindow()
   local look = CreateFrame("Frame", nil, window)
   pcall(look.RegisterEvent, look, "UNIT_PORTRAIT_UPDATE")
   look:SetScript("OnEvent", function(_, _, unit) if not secret(unit) and unit == "player" then face() end end)
-  window:SetScript("OnShow", function() face(); Refresh(); FF.Restack() end)
-  window:SetScript("OnHide", function() FF.Restack() end)
+  window:SetScript("OnShow", function() pcall(emblem); face(); Refresh(); FF.Restack() end)
+  window:SetScript("OnHide", function() FF.Restack(); FF.Craft.CloseMake() end)
 end
 
 function Toggle()

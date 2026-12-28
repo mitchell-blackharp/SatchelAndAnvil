@@ -1,31 +1,42 @@
 # Changes
 
-## 2.45.0
-A bigger update since 2.35.0.
+## 2.47.0
+A big update: everything since 2.35.0.
 
-**New: farming**
-- Farm routes go around steep hills and deep water in every zone, the new Forever ones included, and show what is uphill or a swim
-- Track an enemy for a recipe or material: its portrait shows on every place it stands, on the map and minimap (989 enemies)
-- The book learns where enemies stand from what you loot, also the new Forever ones, and shares it with your guildies who have the add-on
-- Drawing your own route: click an icon and the point goes exactly there. The icon lights up first. Hold Shift to place a point freely
+**New: farm routes**
+- Routes go around steep hills and deep water in every zone, the new Forever ones included, and show what is uphill or a swim
+- The line always starts at you, on the map and the minimap, and is found again when you leave it
+- With Find Herbs or Find Minerals on, stops with nothing on them are skipped, and the route leads you right onto what is up
+- The first thing you gather on a route starts a session for it. A small window shows your next stop, with a Cancel route button
+- A Start farm route button on every zone page, and a Farm routes button on the world map
+- Drawing your own: click an icon and the point goes exactly there. The icon lights up first. Hold Shift to place a point freely
 - A legend on the map explains the colours of a route
-- Your farm route is drawn on the minimap too
-- A Farm routes button on the world map, also when the zone box is off. Drag it where you want it
-- Gather shows the auction price of every herb, ore, leather, fish, cloth and enchanting material (with Auctionator)
-- Distances in metres and kilometres, if you prefer that to yards (Settings, On screen)
 
 **New: crafting**
+- Craft from the book: a button on the recipe page opens the profession, then create one, a few or all
+- Show only your orange, yellow or green recipes
 - Recipe pages show what it costs to craft and the profit after the auction cut (with Auctionator)
+- Recipe pages say who in your guild can make it, or that nobody you know of can
 - Trainers: every profession lists its trainers, nearest first, with a pin on the map. Also the books and quests for Fishing, Cooking and First Aid
 - Quest recipes: click the quest to see every quest before it, which ones you did, and track the next one
 - Craftsman's Writs: the tooltip shows which of your characters can make the item, or is missing the recipe
 - Recipe lists of a zone show which of your other characters already know a recipe you miss
 
+**New: everything else**
+- Track an enemy for a recipe or material: its portrait shows on every place it stands, on the map and minimap (989 enemies)
+- The book learns where enemies stand from what you loot, also the new Forever ones, and shares it with your guildies who have the add-on
+- Gather shows the auction price of every herb, ore, leather, fish, cloth and enchanting material (with Auctionator)
+- Pick a key that opens the book (Settings, Book and tooltips)
+- Distances in metres and kilometres, if you prefer that to yards (Settings, On screen)
+- The Guild tab carries your guild's own emblem
+
 **Changed**
 - Herbs and ore light up whichever way you look, not only in front of you
 - Icons and the route move smoothly on the minimap
+- Home: an End button for your farm session
 - Profit shows when your last Auctionator scan was
 - Guild: an All button in front of the professions
+- Settings: sharing with your guild moved to Book and tooltips
 - You also hear about a newer version from your group and people near you in cities and inns, not only from your guild
 
 **Fixed**

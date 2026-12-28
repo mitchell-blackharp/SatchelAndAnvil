@@ -27,6 +27,7 @@ local GATHER = {Fishing=true, Herbalism=true, Skinning=true}
 local BOTTOM = 478 -- where a list on the left page ends
 local GREEN, RED, GREY = "ff146b1a", "ff9c1c10", "ff6e4f30"
 local prof, filter, word, view = nil, "all", "", nil
+local tint -- only recipes in this skill-up colour
 local teach -- the right page shows the trainers of the open profession
 local showTrainers
 local from -- on Missing and Learn now: only recipes from trainers, vendors...
@@ -849,7 +850,7 @@ function C.Hide(keep)
   for _, set in ipairs({matLines, matHeads}) do for _, b in ipairs(set) do b:Hide() end end
   if W and W.craft then
     if not keep then W.craft:Hide() end
-    W.add:Hide(); W.show:Hide(); W.track:Hide()
+    W.add:Hide(); W.show:Hide(); W.track:Hide(); C.HideMake()
     if W.kinds then W.kinds:Hide() end
     if ui.chapter() ~= "list" then C.StopAdding() end
   end
@@ -867,6 +868,18 @@ local function build()
   local c = CreateFrame("Frame", nil, W.left); c:SetAllPoints(); W.craft = c
   c.teach = FF.Button(c, "Trainers", 80, 22); c.teach:SetPoint("BOTTOMLEFT", 14, 12)
   c.teach:SetScript("OnClick", function() teach = not teach or nil; ui.refresh() end)
+  -- What still gives skill points, in the colours of the game's profession window
+  c.tints = {}
+  for i, t in ipairs({{"orange", "Orange", "ffff8040", 58}, {"yellow", "Yellow", "ffffff00", 56}, {"green", "Green", "ff40bf40", 52}}) do
+    local b = FF.Button(c, "", t[4], 22); b:SetPoint("BOTTOMLEFT", ({150, 211, 270})[i], 12)
+    b:SetText("|c"..t[3]..t[2].."|r")
+    b:SetScript("OnClick", function()
+      tint = tint ~= t[1] and t[1] or nil
+      if tint and filter == "all" then filter = "known" end -- what you can make yourself
+      view, from, teach = nil, nil, nil; ui.open("craft", 1, nil, nil, true)
+    end)
+    c.tints[t[1]] = b
+  end
   c.f = {}
   local x = 14
   for _, f in ipairs(FILTERS) do
@@ -897,6 +910,7 @@ local function build()
   W.track = FF.Button(W.right, "", 110, 24)
   W.track:SetPoint("BOTTOMLEFT", 152, 12)
   W.track:SetScript("OnClick", function() if view then C.Track(view, not me.track[view.spell]) end end)
+  C.BuildMake()
   W.show = FF.Button(W.right, "", 134, 24)
   W.show:SetPoint("BOTTOMLEFT", 14, 12)
   W.show:SetScript("OnClick", function() db.showList = not db.showList; ui.refresh(); C.UpdateTracker() end)
@@ -925,6 +939,7 @@ local function recipes()
       elseif filter == "make" then ok = k and C.CanMake(r) > 0
       else ok = not k and mine and r.skill > 0 and r.skill <= mine and canLearn(r) end
     end
+    if ok and tint then ok = C.Colour(r, mine) == tint end
     if ok and word ~= "" then
       ok = r.name:lower():find(word, 1, true)
       if not ok then for _, m in ipairs(r.mats) do if matName(m[1]):lower():find(word, 1, true) then ok = true break end end end
@@ -992,7 +1007,7 @@ local function tracked()
   return out
 end
 function C.OpenProf(p)
-  prof, view, filter, word, from, teach = p, nil, "all", "", nil, nil
+  prof, view, filter, word, from, teach, tint = p, nil, "all", "", nil, nil, nil
   build(); W.craft.box:SetText("")
   -- Start at the recipes for your own skill.
   local mine, at = mySkill(p) or 0, 1
@@ -1005,7 +1020,7 @@ function C.OpenRecipe(r)
     hidden[r.spell], bySpell[r.spell] = nil, r
     table.insert(byProf[r.prof], r); table.sort(byProf[r.prof], bySkill)
   end
-  prof, filter, word, from, teach = r.prof, "all", "", nil, nil
+  prof, filter, word, from, teach, tint = r.prof, "all", "", nil, nil, nil
   build(); W.craft.box:SetText("")
   for i, o in ipairs(byProf[prof]) do
     if o == r then view = r; return ui.open("craft", i) end
@@ -1214,6 +1229,94 @@ local function showLine(r, list, next_)
   end
 end
 
+---------------------------------------------------------------- crafting from the book
+-- The game only crafts while that profession is open. So the first click opens it, with the game's own window out of sight,
+-- and from then on the buttons craft. Every craft starts with a click of yours.
+local make = {n=1}
+local function lineOf(p) for _, x in ipairs(PROFS) do if x[1] == p then return x[2] end end end
+local function isOpen(p)
+  local api = C_TradeSkillUI
+  if not (api and api.CraftRecipe and api.GetBaseProfessionInfo) then return false end
+  if call(api.IsTradeSkillLinked) or call(api.IsTradeSkillGuild) or call(api.IsNPCCrafting) or call(api.IsDataSourceChanging) then return false end
+  local i = call(api.GetBaseProfessionInfo)
+  return type(i) == "table" and i.professionID == lineOf(p)
+end
+-- The game's window: away while the book uses it, and back as it was when the profession closes.
+local function putAway()
+  local p = rawget(_G, "ProfessionsFrame")
+  if not (p and make.quiet) then return end
+  if not make.was then make.was = {alpha=p:GetAlpha(), at={p:GetPoint(1)}} end
+  p:SetAlpha(0); p:ClearAllPoints(); p:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", -100, -100)
+end
+local function putBack()
+  local p, was = rawget(_G, "ProfessionsFrame"), make.was
+  make.quiet, make.was = nil, nil
+  if p and was then
+    p:SetAlpha(was.alpha or 1)
+    if was.at[1] then p:ClearAllPoints(); p:SetPoint(unpack(was.at)) end
+  end
+end
+local function openProf(p)
+  local api, own = C_TradeSkillUI, rawget(_G, "ProfessionsFrame")
+  if not (api and api.OpenTradeSkill and lineOf(p)) then return end
+  -- When you have the game's window open yourself, it stays.
+  if not (own and own:IsShown() and not make.quiet) then make.quiet, make.asked = true, GetTime() end
+  putAway()
+  if call(api.OpenTradeSkill, lineOf(p)) == false then putBack(); ui.say("The game didn't open "..p..". Try its own button once.") end
+end
+function C.CloseMake() -- the book closes
+  if make.quiet and C_TradeSkillUI and C_TradeSkillUI.CloseTradeSkill then call(C_TradeSkillUI.CloseTradeSkill) end
+end
+local function canCraft(r)
+  local n = call(C_TradeSkillUI.GetCraftableCount, r.spell)
+  return ok(n) and type(n) == "number" and n or C.CanMake(r)
+end
+function C.HideMake() if W and W.make then for _, b in pairs(W.make) do b:Hide() end end end
+function C.ShowMake(r)
+  C.HideMake()
+  if not known(r) or not mySkill(r.prof) or not lineOf(r.prof) or not (C_TradeSkillUI and C_TradeSkillUI.CraftRecipe and C_TradeSkillUI.OpenTradeSkill) then return end
+  local m = W.make
+  if not isOpen(r.prof) then m.open:SetText("Open "..r.prof.." to craft"); m.open:Show() return end
+  local can = canCraft(r)
+  if make.r ~= r then make.r, make.n = r, 1 end
+  make.n = math.max(1, math.min(make.n, math.max(1, can)))
+  local many = r.item ~= nil -- an enchantment goes on one thing at a time
+  m.num:SetText(make.n)
+  m.go:SetText(many and "Create" or "Enchant"); m.go:SetEnabled(can > 0); m.go:Show()
+  if many then
+    m.all:SetText("All "..can); m.all:SetEnabled(can > 0)
+    m.minus:SetEnabled(make.n > 1); m.plus:SetEnabled(make.n < can)
+    for _, k in ipairs({"minus", "num", "plus", "all"}) do m[k]:Show() end
+  end
+end
+local function craft(n)
+  local r = view
+  if not r or not isOpen(r.prof) then return end
+  if n < 1 then return end
+  pcall(C_TradeSkillUI.CraftRecipe, r.spell, r.item and n or 1, {})
+end
+function C.BuildMake()
+  local m = {}
+  local function b(key, label, w, x, f) m[key] = FF.Button(W.right, label, w, 24); m[key]:SetPoint("BOTTOMLEFT", x, 12); m[key]:SetScript("OnClick", f) end
+  b("open", "", 186, 152, function() if view then openProf(view.prof) end end)
+  b("minus", "-", 20, 152, function() make.n = make.n - 1; C.ShowMake(view) end)
+  b("plus", "+", 20, 198, function() make.n = make.n + 1; C.ShowMake(view) end)
+  b("go", "", 58, 221, function() craft(make.n) end)
+  b("all", "", 58, 282, function() craft(canCraft(view)) end)
+  m.num = ui.write(W.right, "GameFontNormalSmall", 24); m.num:SetPoint("BOTTOMLEFT", 173, 18); m.num:SetJustifyH("CENTER")
+  W.make = m
+end
+-- A profession opened, closed, or your bags changed
+function C.MakeEvent(e)
+  if e == "TRADE_SKILL_CLOSE" then putBack()
+  elseif e == "TRADE_SKILL_SHOW" then
+    if make.quiet and make.asked and GetTime() - make.asked < 5 then
+      make.asked = nil
+      putAway(); C_Timer.After(0, putAway); C_Timer.After(0.1, putAway)
+    elseif make.quiet then putBack() end -- you opened it yourself
+  end
+end
+function C.MakeState() return make end
 local function showRecipe(r)
   W.icon:SetTexture(recipeIcon(r)); W.icon:Show(); W.icon.recipe = r
   W.title:SetText(r.name)
@@ -1275,6 +1378,9 @@ local function showRecipe(r)
       if i <= 5 then row(nil, m.who, FF.Guild.Where(m), function() FF.Guild.Open(m.who) end, FF.Guild.Icon(m.who)) end
     end
     if #guild > 5 then row(nil, "And "..(#guild - 5).." more", "Search for it on the Guild page to see them all.") end
+  else
+    local none, why = FF.Guild.Nobody(r)
+    if none then heading("Who in your guild can make it"); row(nil, none, why, nil, "Interface\\Icons\\INV_Misc_GroupLooking") end
   end
   heading("What you need: |c"..GREY.."click one to see where to get it|r")
   local m = materials(r)
@@ -1283,7 +1389,7 @@ local function showRecipe(r)
   local top, note = FF.Profit.Sum(r)
   if top then heading("Cost and profit"); row(nil, top, note, nil, "Interface\\Icons\\INV_Misc_Coin_01") end
   ui.fit(y, math.max(76, 37 + W.title:GetStringHeight() + W.info:GetStringHeight()))
-  W.add:SetText(me.list[r.spell] and "Remove from my list" or "Add to my list"); W.add:Show()
+  W.add:SetText(me.list[r.spell] and "Remove from my list" or "Add to my list"); W.add:Show(); C.ShowMake(r)
   if not k and #places(r) > 0 then
     W.track:SetText(me.track[r.spell] and "Stop tracking" or "Track recipe"); W.track:Choose(me.track[r.spell] or false); W.track:Show()
   end
@@ -1307,7 +1413,8 @@ local function putLine(b, r, how, note)
   b.icon:SetTexture(recipeIcon(r))
   if not how then
     local mine = mySkill(r.prof)
-    b.right:SetText("|c"..(not mine and GREY or mine >= r.skill and GREEN or RED)..(r.skill > 0 and r.skill or "?").."|r")
+    local c = mine and mine >= r.skill and known(r) and C.Colour(r, mine) -- yours: how likely it is to raise your skill
+    b.right:SetText("|c"..(c and CHANCE[c] and CHANCE[c][1] or not mine and GREY or mine >= r.skill and GREEN or RED)..(r.skill > 0 and r.skill or "?").."|r")
   end
 end
 
@@ -1414,6 +1521,8 @@ function C.ShowRecipes()
   if not view then for _, r in ipairs(list) do if not r.head then view = r break end end end
   recipeList = recipeList or FF.List(W.left, 30, 1, line)
   recipeList:Set(#list, grouped and 100 or 74, BOTTOM, function(b, i) putLine(b, list[i]) end, FF.Start())
+  local skill = mySkill(prof)
+  for k, b in pairs(W.craft.tints) do b:SetShown(skill ~= nil and not GATHER[prof]); b:Choose(k == tint) end
   local some = FF.trainers[prof] ~= nil
   W.craft.teach:SetShown(some); W.craft.teach:Choose(teach and some or false)
   if teach and some then showTrainers()
@@ -2138,10 +2247,17 @@ function C.Start(shared, saved)
   me.want = me.want or {}
   me.track = me.track or {}
   local f = CreateFrame("Frame")
-  for _, e in ipairs({"TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "BAG_UPDATE_DELAYED", "UNIT_SPELLCAST_SUCCEEDED"}) do
+  for _, e in ipairs({"TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "NEW_RECIPE_LEARNED", "BAG_UPDATE_DELAYED", "UNIT_SPELLCAST_SUCCEEDED"}) do
     pcall(f.RegisterEvent, f, e)
   end
+  C.events = f
   f:SetScript("OnEvent", function(_, e, unit, _, spell)
+    if e:find("^TRADE_SKILL") then C.MakeEvent(e) end
+    if e:find("^TRADE_SKILL") or e == "BAG_UPDATE_DELAYED" then
+      -- The recipe you're looking at: buttons, and how many you have
+      soon("make", 0.2, function() if W and W.right:IsVisible() and ui.chapter() == "craft" and prof and view and known(view) then ui.refresh() end end)
+    end
+    if e == "TRADE_SKILL_CLOSE" then return end
     if e == "NEW_RECIPE_LEARNED" and unit and not ui.secret(unit) then me.known[unit] = true; C.CheckLearned() end
     if e == "UNIT_SPELLCAST_SUCCEEDED" then
       if spell and not ui.secret(unit) and unit == "player" and not ui.secret(spell) then crafted(spell) end
