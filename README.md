@@ -33,7 +33,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Hover over an enemy** to see which cloth it drops or which leather you can skin from it
 - **Lockboxes:** where they drop, the Lockpicking they need, who can open them and what can be inside. The book keeps track of what you and your guildies with this add-on found in them (sharing can be switched off)
 - **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map with the **Farm routes** button. The arrow leads you from stop to stop, and the route is drawn on your minimap too. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out
-- **Around hills and water:** in Dun Morogh, Elwynn Forest and Swamp of Sorrows, routes go around steep hills and deep water, and show what is uphill or a swim. More zones will follow
+- **Around hills and water:** in every zone, the new Forever ones included, routes go around steep hills and deep water, and show what is uphill or a swim. Made from the game's own terrain; bridges, tunnels and buildings are not in it
 - **Is it up?** With Find Herbs or Find Minerals on, places near you light up when the node is there and fade when it's gone
 - **In the world:** the herb or vein near you gets a glow and an icon, only for professions you have
 - **Fishing key:** one key casts and reels in, only while you hold a fishing pole
@@ -52,6 +52,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Cost and profit:** with Auctionator, a recipe shows what it costs to craft and what you earn after the auction cut
 - **Trainers:** every profession lists its trainers, nearest first. Click one for a pin on the map
 - **Quest recipes:** click the quest to see every quest before it, which ones you did, and track the next one
+- **Where enemies stand:** track an enemy for a recipe or material, and its portrait shows on every place it stands, on the map and minimap (989 enemies, places from Classic)
 - **Track a missing recipe:** an arrow on your screen points to the nearest vendor, trainer or enemy, with the distance
 - **Faces:** enemies, vendors and trainers are shown with their own portrait
 - **Click any material** to see how to get it: which profession makes it, which vendors sell it, and which enemies drop it, with levels, zones and an arrow to them

@@ -1,10 +1,13 @@
 # Changes
 
-## 2.43.0
+## 2.44.0
 A bigger update since 2.35.0.
 
 **New: farming**
-- Farm routes go around steep hills and deep water in Dun Morogh, Elwynn Forest and Swamp of Sorrows, and show what is uphill or a swim. More zones will follow
+- Farm routes go around steep hills and deep water in every zone, the new Forever ones included, and show what is uphill or a swim
+- Track an enemy for a recipe or material: its portrait shows on every place it stands, on the map and minimap (989 enemies)
+- Drawing your own route: click an icon and the point goes exactly there. The icon lights up first. Hold Shift to place a point freely
+- A legend on the map explains the colours of a route
 - Your farm route is drawn on the minimap too
 - A Farm routes button on the world map, also when the zone box is off. Drag it where you want it
 - Gather shows the auction price of every herb, ore, leather, fish, cloth and enchanting material (with Auctionator)
@@ -25,6 +28,7 @@ A bigger update since 2.35.0.
 - You also hear about a newer version from your group and people near you in cities and inns, not only from your guild
 
 **Fixed**
+- Herbs, ore and enemies in Mulgore and Eastern Plaguelands stand in the right place. Those two maps are bigger in Forever
 - With a turning minimap, icons turned the wrong way
 
 ## 2.35.0

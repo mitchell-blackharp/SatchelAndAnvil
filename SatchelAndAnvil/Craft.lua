@@ -795,6 +795,7 @@ local function setIcon(b, pic, name)
   if queue[id] then face:Show() end
 end
 
+C.Face = setIcon -- also for the pins on the map
 -- Right page: a heading, or a line with an icon
 local function heading(t)
   usedHeads = usedHeads + 1
@@ -1244,6 +1245,7 @@ local function showRecipe(r)
       local at = s[3]
       local note = at and (s.trainer and "Nearest I know: "..at.name..", "..at.zone..". Click to track it on screen."
         or "Click to track "..(at.door and "the entrance" or "it").." on screen and mark it on your map") or s.zone and "Click to open this zone" or nil
+      if at and not at.door and FF.Nodes.MobSpots(at.name, at.map) then note = "Click to see all its places on your map and track it on screen" end
       local quests, next_ = questLine(r, s.src)
       local key = quests and r.spell..":"..s.src
       if quests then

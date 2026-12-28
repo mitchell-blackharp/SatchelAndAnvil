@@ -448,6 +448,7 @@ function N.LayoutSchools(child, map)
       dots[i] = b
     end
     b:SetScale(1/scale); b:ClearAllPoints(); b:SetPoint("CENTER", child, "TOPLEFT", p[1]*w*scale, -p[2]*h*scale); b:Show()
+    b.place = {x=p[1], y=p[2]}
   end
   for i = #list+1, #dots do dots[i]:Hide() end
   N.dots = #list
@@ -563,6 +564,86 @@ function N.LayoutSpots(child, map)
   for i = used+1, #spotPins do spotPins[i]:Hide() end
   N.spotCount = used
 end
+-- Every place where an enemy stands on a map, or nothing when the book only knows one spot or none
+local mobPlaces = {}
+function N.MobSpots(name, map)
+  local all = name and FF.mobSpots[map]
+  if not all then return end
+  local key = map..name
+  if mobPlaces[key] == nil then
+    mobPlaces[key] = false
+    local at = select(2, ("|"..all):find("|"..name..":", 1, true))
+    if at then
+      local out = {}
+      for x, y in all:sub(at):match("^%d+"):gmatch("(%d%d%d)(%d%d%d)") do out[#out+1] = {x=tonumber(x)/1000, y=tonumber(y)/1000} end
+      mobPlaces[key] = out
+    end
+  end
+  return mobPlaces[key] or nil
+end
+-- While you track an enemy, its picture stands on every one of its places: on the zone's map and on the minimap.
+-- A map of the whole continent shows one, at the place the arrow points to.
+local mobPins, mobMini = {}, {}
+local function trackedMob()
+  local g = me and me.goal
+  if g and not g.route and not g.door then return g, N.MobSpots(g.name, g.map) end
+end
+local function mobPin(list, i, parent, level, name, size, alpha)
+  local b = list[i]
+  if not b then
+    b = makePin(parent)
+    b:SetFrameLevel(level)
+    b.ring:SetVertexColor(1, 0.3, 0.2, 1)
+    local t = b:CreateTexture(nil, "BORDER"); t:SetAllPoints(b.icon); t:SetTexture(ROUND); t:SetVertexColor(0.13, 0.09, 0.05, 1); b.icon.under = t
+    if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.name, 1, 0.45, 0.35)
+      GameTooltip:AddLine("One of its places (Classic data)", 1, 1, 1); GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", hideTip)
+    list[i] = b
+  end
+  if b.name ~= name or b.faces ~= set.portraits then
+    b.name, b.faces = name, set.portraits
+    FF.Craft.Face(b, "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", name)
+  end
+  b:SetSize(size, size); b:SetAlpha(alpha/100)
+  return b
+end
+local function layoutMob(child, map)
+  local g, list = trackedMob()
+  if list and g.map ~= map then
+    local x1, x2, y1, y2 = call(C_Map.GetMapRectOnMap, g.map, map)
+    list = ok(x1) and type(x1) == "number" and ok(x2) and ok(y1) and ok(y2) and x2 > x1 and y2 > y1 and {{x=x1 + g.x*(x2-x1), y=y1 + g.y*(y2-y1)}} or nil
+  end
+  local w, h = child:GetSize()
+  local scale = child:GetScale()
+  if not scale or scale <= 0 then scale = 1 end
+  for i, p in ipairs(list or {}) do
+    local b = mobPin(mobPins, i, child, 2600, g.name, math.max(20, set.size), math.max(60, set.alpha))
+    b.place = p
+    b:SetScale(1/scale); b:ClearAllPoints(); b:SetPoint("CENTER", child, "TOPLEFT", p.x*w*scale, -p.y*h*scale); b:Show()
+  end
+  for i = (list and #list or 0)+1, #mobPins do mobPins[i]:Hide() end
+end
+-- The place of the icon you see at a point on the map, or the closest one a few pixels from it. Second value: the icon itself.
+function N.IconAt(x, y)
+  local child = WorldMapFrame.ScrollContainer.Child
+  local w, h = child:GetSize()
+  local scale = child:GetScale()
+  if not scale or scale <= 0 then scale = 1 end
+  local best, near, icon
+  for _, pins in ipairs({worldPins, spotPins, dots, mobPins}) do
+    for _, b in ipairs(pins) do
+      local p = b:IsShown() and (pins == worldPins and b.node or pins == spotPins and b.spot or b.place)
+      if p then
+        local d = math.sqrt(((p.x-x)*w*scale)^2 + ((p.y-y)*h*scale)^2)
+        if d <= math.max(14, (b:GetWidth() or 0)/2 + 8) and (not near or d < near) then best, near, icon = p, d, b end
+      end
+    end
+  end
+  return best, icon
+end
 function N.ToggleSpots() set.spots = not set.spots; ui.refresh(); N.LayoutMap() end
 function N.LayoutMap()
   local used = 0
@@ -602,7 +683,7 @@ function N.LayoutMap()
     end
   end
   for i = used+1, #worldPins do worldPins[i]:Hide() end
-  N.LayoutSchools(child, map); N.LayoutSpots(child, map); FF.Routes.Layout(child, map)
+  N.LayoutSchools(child, map); N.LayoutSpots(child, map); layoutMob(child, map); FF.Routes.Layout(child, map)
   local m = db.mark
   if m and not N.pin then
     N.pin = CreateFrame("Button", nil, child)
@@ -674,7 +755,39 @@ local function glide()
       miniPins[i]:SetPoint("CENTER", Minimap, "CENTER", v[2], v[3])
     end
   end
+  if mobMini.map == map then
+    local w, h = mapSize(map)
+    local k = half/yards
+    for i = 1, mobMini.used do
+      local b = mobMini[i]
+      local east, north = (b.place.x-px)*w, (py-b.place.y)*h
+      b:SetPoint("CENTER", Minimap, "CENTER", (east*cos - north*sin)*k, (east*sin + north*cos)*k)
+    end
+  end
   FF.Routes.LayoutMini(yards, half, cos, sin)
+end
+-- The enemy you track, on the minimap
+local function layoutMobMini(map, px, py)
+  local g, list = trackedMob()
+  local used = 0
+  if list and map and g.map == map then
+    local w, h = mapSize(map)
+    local yards, half, cos, sin = miniView()
+    for _, p in ipairs(list) do
+      local east, north = (p.x-px)*w, (py-p.y)*h
+      if east*east + north*north < (yards*0.93)^2 then
+        used = used + 1
+        local new = not mobMini[used]
+        local b = mobPin(mobMini, used, Minimap, Minimap:GetFrameLevel() + 3, g.name, math.max(14, set.msize), math.max(60, set.malpha))
+        if new then noSnap(b) end
+        b.place = p
+        b:ClearAllPoints(); b:SetPoint("CENTER", Minimap, "CENTER", (east*cos - north*sin)*half/yards, (east*sin + north*cos)*half/yards)
+        b:Show()
+      end
+    end
+  end
+  mobMini.used, mobMini.map = used, map
+  for i = used+1, #mobMini do mobMini[i]:Hide() end
 end
 local function layoutMini()
   local used = 0
@@ -718,6 +831,7 @@ local function layoutMini()
     end
   end
   for i = used+1, #miniPins do miniPins[i]:Hide(); miniPins[i].node = nil end
+  layoutMobMini(map, px, py)
 end
 
 ---------------------------------------------------------------- farm mode window
@@ -1136,6 +1250,7 @@ function N.Retarget()
       elseif button == "RightButton" then
         if IsShiftKeyDown() and goal and goal.spell then me.track[goal.spell] = nil else wipe(me.track) end
         me.goal = nil; hideTip(); N.Retarget(); ui.refresh()
+        if WorldMapFrame and WorldMapFrame:IsShown() then N.LayoutMap() end -- its pictures go too
       elseif goal and goal.route then hideTip(); if IsShiftKeyDown() then FF.Routes.LeaveOut() else FF.Routes.Next() end
       elseif goal and goal.spell then FF.Craft.OpenSpell(goal.spell) end
     end)

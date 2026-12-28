@@ -8,7 +8,7 @@ local KINDS = {
   ench = {label="Enchanting", icon="Interface\\Icons\\Trade_Engraving", line=333, color="ffb9a0ff"}, -- not gathered in zones, so not in ORDER
 }
 local ORDER = {"herb","ore","skin","fish","cloth"}
-local BUILD = "2.43.0" -- the same as in Skin.lua, the first file
+local BUILD = "2.44.0" -- the same as in Skin.lua, the first file
 local RATING = {[3]={"Best",0.3,1,0.3},[2]={"Good",1,0.85,0.2},[1]={"Some",0.93,0.42,0.34}}
 local db, window, panel, minimapButton
 local selected -- the material whose pins are on the map
@@ -1338,7 +1338,7 @@ local function buildPanel()
   panel.route:SetSize(220, 22); panel.route:SetPoint("BOTTOMLEFT", 8, 34); panel.route:SetText("Farm routes")
   panel.route:SetScript("OnClick", function(self) FF.Routes.Menu(self.zone, WorldMapFrame:GetMapID(), panel) end)
   local own = FF.Button(WorldMapFrame, "Farm routes", 100)
-  panel.routes = own
+  panel.routes = own; FF.RouteButton = own
   own:SetSize(100, 24); own:SetFrameLevel(4000)
   own.place = function()
     own:ClearAllPoints(); own:SetPoint("BOTTOMLEFT", WorldMapFrame.ScrollContainer, "BOTTOMLEFT", db.rx or 12, db.ry or 46) -- above the bar with coordinates some map add-ons put there

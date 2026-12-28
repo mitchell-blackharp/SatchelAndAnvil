@@ -18,14 +18,57 @@ local cost = {[0]=1, [1]=3, [3]=1.5} -- open, rough (small bumps you may have to
 function W.Knows(map) return FF.ground[map] ~= nil end
 local function code(g, x, y)
   if x < 0 or y < 0 or x >= g.w or y >= g.h then return 2 end
-  local i = y*g.w + x
-  return PART[i % 3][g.cells:byte(floor(i/3) + 1)] or 2
+  return PART[x % 3][g.open:byte(y*g.wide + floor(x/3) + 1)] or 2
 end
 -- Height in yards, x and y in cells
 local function height(g, x, y)
+  return g.up[max(0, min(math.ceil(g.h/3) - 1, floor(y/3)))*g.wide + max(0, min(g.wide - 1, floor(x/3))) + 1]
+end
+-- The maps are stored small: repeats are written as "the same as before". This writes them out again, only for the zone you need.
+-- !a = the last letter again, a+3 times. %ab = the same, 64a+b times. #a = a+3 letters from the row above. $abcd = d+5 letters from 4096a+64b+c back.
+local function unfold(p, row, pause)
+  local o, n, i, size = {}, 0, 1, #p
+  local soon = 0
+  while i <= size do
+    local c = p:byte(i)
+    local back, many
+    if c == 33 then back, many, i = 1, VALUE[p:byte(i+1)] + 3, i + 2
+    elseif c == 37 then back, many, i = 1, VALUE[p:byte(i+1)]*64 + VALUE[p:byte(i+2)], i + 3
+    elseif c == 35 then back, many, i = row, VALUE[p:byte(i+1)] + 3, i + 2
+    elseif c == 36 then
+      local a, b, d, e = p:byte(i+1, i+4)
+      back, many, i = VALUE[a]*4096 + VALUE[b]*64 + VALUE[d], VALUE[e] + 5, i + 5
+    else n = n + 1; o[n] = c; i = i + 1 end
+    if back then for _ = 1, many do n = n + 1; o[n] = o[n-back] end end
+    if n > soon then soon = n + 2000; pause() end
+  end
+  return o, n
+end
+local open -- the one map that is written out
+local openMap
+function openMap(map, pause)
+  local g = FF.ground[map]
+  if type(g) == "number" then return openMap(g, pause) end -- the same ground under another number
+  if g.open then return g end
+  if open then open.open, open.up = nil, nil end
   local wide = math.ceil(g.w/3)
-  local i = max(0, min(math.ceil(g.h/3) - 1, floor(y/3)))*wide + max(0, min(wide - 1, floor(x/3)))
-  return (VALUE[g.high:byte(2*i + 1)]*64 + VALUE[g.high:byte(2*i + 2)])/4
+  local o, n = unfold(g.cells, wide, pause)
+  local t = {}
+  for i = 1, n, 2000 do t[#t+1] = string.char(unpack(o, i, min(n, i + 1999))) end
+  -- Heights in half yards: how much more or less than the block before, or / and the height itself.
+  o, n = unfold(g.high, wide, pause)
+  local up, k, i, last, first = {}, 0, 1, 0, 0
+  while i <= n do
+    local v = VALUE[o[i]]
+    if k % wide == 0 then last = first end
+    if v == 63 then last = VALUE[o[i+1]]*64 + VALUE[o[i+2]]; i = i + 3 else last = last + v - 31; i = i + 1 end
+    if k % wide == 0 then first = last end
+    k = k + 1; up[k] = last/2
+    if k % 2000 == 0 then pause() end
+  end
+  g.open, g.up, g.wide = table.concat(t), up, wide
+  open = g
+  return g
 end
 -- The nearest cell you can stand on, not too far away
 local function stand(g, x, y)
@@ -163,7 +206,7 @@ local function stretches(g, pts, pause)
 end
 -- a and b: places on the zone map. Gives {{x=, y=, d= yards from the point before, kind= "up", "water" or nothing}, ...}
 local function find(map, a, b, pause)
-  local g = FF.ground[map]
+  local g = openMap(map, pause)
   local x1, y1, x2, y2 = a.x*g.w, a.y*g.h, b.x*g.w, b.y*g.h
   local ax, ay = stand(g, x1, y1)
   local bx, by = stand(g, x2, y2)

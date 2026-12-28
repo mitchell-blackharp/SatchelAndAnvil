@@ -2,8 +2,8 @@
 local _, FF = ...
 local MEDIA = "Interface\\AddOns\\SatchelAndAnvil\\Media\\"
 FF.MEDIA = MEDIA
-FF.release = "2.43.0" -- the newest one people can download, and what the version check tells the guild
-FF.build = "2.43.0" -- the first file of the add-on. Core, the last one, checks that both are of the same version.
+FF.release = "2.44.0" -- the newest one people can download, and what the version check tells the guild
+FF.build = "2.44.0" -- the first file of the add-on. Core, the last one, checks that both are of the same version.
 
 local function paint(b, file) for _, t in ipairs(b.parts) do t:SetTexture(MEDIA..file) end end
 function FF.Button(parent, label, w, h)

@@ -291,10 +291,40 @@ local function pieces(r, put)
     for k = go.seg + 1, #go.pts do piece(k == go.seg + 1 and go.from or go.pts[k-1], go.pts[k], go.pts[k].kind, true) end
   end
 end
+-- What the colours of the lines mean, beside the Farm routes button
+local legend
+local function showLegend(r)
+  if not r or #r.pts < 2 then if legend then legend:Hide() end return end
+  if not legend then
+    legend = CreateFrame("Frame", "SatchelAndAnvilRouteLegend", WorldMapFrame, "BackdropTemplate")
+    ui.skin(legend, 0.85); legend:SetHeight(24); legend:SetFrameLevel(4000); legend:SetClampedToScreen(true)
+    legend.parts = {}
+    for i, p in ipairs({{"Go here now", 0.3, 1, 0.3}, {"Route", 1, 0.82, 0.2}, {"Uphill", unpack(KIND.up)}, {"Swim", unpack(KIND.water)}}) do
+      local bar_ = legend:CreateTexture(nil, "ARTWORK"); bar_:SetSize(18, 4); bar_:SetColorTexture(p[2], p[3], p[4], 1)
+      local t = ui.text(legend, "GameFontHighlightSmall"); t:SetText(p[1])
+      legend.parts[i] = {bar_, t}
+    end
+  end
+  local ground, x = around(r), 10
+  for i, p in ipairs(legend.parts) do
+    local on = i == 2 or i == 1 and r ~= edit or i > 2 and ground
+    p[1]:SetShown(on); p[2]:SetShown(on)
+    if on then
+      p[1]:ClearAllPoints(); p[1]:SetPoint("LEFT", x, 0); p[2]:ClearAllPoints(); p[2]:SetPoint("LEFT", x + 23, 0)
+      x = x + 23 + p[2]:GetStringWidth() + 12
+    end
+  end
+  legend:SetWidth(x); legend:ClearAllPoints()
+  local own = FF.RouteButton
+  if own and own:IsShown() then legend:SetPoint("LEFT", own, "RIGHT", 6, 0)
+  else legend:SetPoint("BOTTOMLEFT", WorldMapFrame.ScrollContainer, "BOTTOMLEFT", 12, 46) end
+  legend:Show()
+end
 function R.Layout(child, map)
   local r = edit and edit.map == map and edit or me and me.route and me.route.map == map and me.route or nil
   if r and r ~= edit and not db.icons.routeLine then r = nil end
   local n = r and #r.pts or 0
+  showLegend(r)
   if n == 0 and not lay then return end
   if not lay then
     lay = CreateFrame("Frame", nil, child); lay:SetAllPoints(child); lay:SetFrameLevel(2250)
@@ -422,7 +452,7 @@ end
 
 ---------------------------------------------------------------- drawing your own
 local pad, bar
-local HOW = "Click the map to add a point. Right-click takes the last one back."
+local HOW = "Click an icon, or any place. Right-click takes the last one back."
 -- Tells what the stretch you drew last is like.
 function showWay()
   if not (edit and bar) then return end
@@ -450,16 +480,43 @@ local function save()
   endEdit()
   R.Start(e.zone, e.map, name, new.pts)
 end
+-- The icon a click would take lights up, so you see which one you get.
+local halo, shine, wave = nil, nil, 0
+local function light(sc, dt)
+  wave = wave + dt
+  local x, y = sc:GetNormalizedCursorPosition()
+  local _, icon
+  if edit and x and pad:IsMouseOver() and not bar:IsMouseOver() and not IsShiftKeyDown() then _, icon = FF.Nodes.IconAt(x, y) end
+  if not icon then if halo then halo:Hide(); shine:Hide() end return end
+  if not halo then
+    halo = CreateFrame("Frame", nil, sc.Child) -- a bright rim, behind the icon
+    local t = halo:CreateTexture(nil, "BACKGROUND"); t:SetAllPoints(); t:SetTexture(ROUND); t:SetVertexColor(0.3, 1, 0.3, 1)
+    shine = CreateFrame("Frame", nil, sc.Child) -- and a glow over it
+    shine.t = shine:CreateTexture(nil, "OVERLAY"); shine.t:SetAllPoints(); shine.t:SetTexture(FF.MEDIA.."Glow"); shine.t:SetBlendMode("ADD"); shine.t:SetVertexColor(0.5, 1, 0.4)
+    shine:SetFrameLevel(3400)
+  end
+  local size, beat = icon:GetWidth() or 20, (math.sin(wave*7) + 1)/2
+  for _, f in ipairs({halo, shine}) do f:SetScale(icon:GetScale()); f:ClearAllPoints(); f:SetPoint("CENTER", icon, "CENTER"); f:Show() end
+  halo:SetFrameLevel(math.max(1, icon:GetFrameLevel() - 1)); halo:SetSize(size + 8 + beat*4, size + 8 + beat*4)
+  shine:SetSize(size*2.4, size*2.4); shine.t:SetAlpha(0.45 + beat*0.4)
+end
 function R.Draw(zone, map)
   local sc = WorldMapFrame.ScrollContainer
   if not pad then
     pad = CreateFrame("Button", "SatchelAndAnvilRoutePad", sc.Child)
     pad:SetAllPoints(sc.Child); pad:SetFrameLevel(3600); pad:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    pad:SetScript("OnUpdate", function(_, dt) light(sc, dt) end)
+    pad:SetScript("OnHide", function() if halo then halo:Hide(); shine:Hide() end end)
     pad:SetScript("OnClick", function(_, button)
       if not edit or WorldMapFrame:GetMapID() ~= edit.map then return end
       if button == "RightButton" then table.remove(edit.pts)
       else
         local x, y = sc:GetNormalizedCursorPosition()
+        -- On or right beside an icon the point goes exactly where that herb or vein is. Hold Shift to put it where you click.
+        local icon = x and not IsShiftKeyDown() and FF.Nodes.IconAt(x, y)
+        if icon then x, y = icon.x, icon.y end
+        local last = edit.pts[#edit.pts]
+        if icon and last and last.x == x and last.y == y then return end -- the same one again
         if #edit.pts >= FF.Share.MOST then ui.say("That's the most points a route can have.")
         elseif x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then edit.pts[#edit.pts+1] = {x=x, y=y} end
       end
