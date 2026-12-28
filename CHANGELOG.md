@@ -1,7 +1,31 @@
 # Changes
 
-## 2.35.1
+## 2.43.0
+A bigger update since 2.35.0.
+
+**New: farming**
+- Farm routes go around steep hills and deep water in Dun Morogh, Elwynn Forest and Swamp of Sorrows, and show what is uphill or a swim. More zones will follow
+- Your farm route is drawn on the minimap too
+- A Farm routes button on the world map, also when the zone box is off. Drag it where you want it
+- Gather shows the auction price of every herb, ore, leather, fish, cloth and enchanting material (with Auctionator)
+- Distances in metres and kilometres, if you prefer that to yards (Settings, On screen)
+
+**New: crafting**
+- Recipe pages show what it costs to craft and the profit after the auction cut (with Auctionator)
+- Trainers: every profession lists its trainers, nearest first, with a pin on the map. Also the books and quests for Fishing, Cooking and First Aid
+- Quest recipes: click the quest to see every quest before it, which ones you did, and track the next one
+- Craftsman's Writs: the tooltip shows which of your characters can make the item, or is missing the recipe
 - Recipe lists of a zone show which of your other characters already know a recipe you miss
+
+**Changed**
+- Herbs and ore light up whichever way you look, not only in front of you
+- Icons and the route move smoothly on the minimap
+- Profit shows when your last Auctionator scan was
+- Guild: an All button in front of the professions
+- You also hear about a newer version from your group and people near you in cities and inns, not only from your guild
+
+**Fixed**
+- With a turning minimap, icons turned the wrong way
 
 ## 2.35.0
 - Lure reminder: a message and a sound when the lure on your pole runs out, with the best lure you still have. Also when you cast without one while you carry some. Switch it off under Settings, Farming

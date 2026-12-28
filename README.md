@@ -29,11 +29,13 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Your own places:** every node and fishing spot you gather is remembered on the world map and minimap, with adjustable size, opacity and icon style
 - **Enchanting materials:** what to disenchant for each dust, essence and shard, which enemies to farm for it, and which auction house gear is worth buying to disenchant
 - **Learns as you play:** trainers, lockboxes, skinning and gear drops. Your finds are shared with your guildies who have the add-on
+- **Auction price:** with Auctionator, every herb, ore, leather, fish, cloth and enchanting material shows its price
 - **Hover over an enemy** to see which cloth it drops or which leather you can skin from it
 - **Lockboxes:** where they drop, the Lockpicking they need, who can open them and what can be inside. The book keeps track of what you and your guildies with this add-on found in them (sharing can be switched off)
-- **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map. The arrow leads you from stop to stop. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out
+- **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map with the **Farm routes** button. The arrow leads you from stop to stop, and the route is drawn on your minimap too. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out
+- **Around hills and water:** in Dun Morogh, Elwynn Forest and Swamp of Sorrows, routes go around steep hills and deep water, and show what is uphill or a swim. More zones will follow
 - **Is it up?** With Find Herbs or Find Minerals on, places near you light up when the node is there and fade when it's gone
-- **In the world:** the herb or vein in front of you gets a glow and an icon, only for professions you have
+- **In the world:** the herb or vein near you gets a glow and an icon, only for professions you have
 - **Fishing key:** one key casts and reels in, only while you hold a fishing pole
 - **Lure reminder:** tells you when your lure has run out and which ones you still have
 - **Louder splash (optional):** while you fish, music and background sounds go quiet and effects play at the volume you pick
@@ -47,6 +49,9 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 ## Craft
 - **About 2,000 recipes in 10 professions**, including the new Forever ones
 - Where to learn each one: trainer, vendor, quest or drop, with enemy levels where known
+- **Cost and profit:** with Auctionator, a recipe shows what it costs to craft and what you earn after the auction cut
+- **Trainers:** every profession lists its trainers, nearest first. Click one for a pin on the map
+- **Quest recipes:** click the quest to see every quest before it, which ones you did, and track the next one
 - **Track a missing recipe:** an arrow on your screen points to the nearest vendor, trainer or enemy, with the distance
 - **Faces:** enemies, vendors and trainers are shown with their own portrait
 - **Click any material** to see how to get it: which profession makes it, which vendors sell it, and which enemies drop it, with levels, zones and an arrow to them
@@ -74,6 +79,8 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 ## Handy extras
 - **Item tooltips** show which recipes use an item, if your list needs it and where to farm it (can be switched off)
 - **Your other characters:** see what they have in their bags and bank, and what they can make
+- **Craftsman's Writs:** hover over a writ to see which of your characters can make the item, or is missing the recipe
+- **Metres or yards:** pick which one distances are shown in
 - **Cooldowns:** see when a transmute or other long cooldown is ready again, for all your characters
 - **At a vendor:** one button buys what your list still needs
 
@@ -91,12 +98,14 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 
 ## Game settings it changes
 Everything here can be switched off in the add-on's Settings, and your old settings then come back.
-- **Light up herbs and ore** (on by default) needs a few of the game's own soft targeting settings: SoftTargetInteract, SoftTargetNameplateInteract, SoftTargetIconGameObject and SoftTargetIconInteract
+- **Light up herbs and ore** (on by default) needs a few of the game's own soft targeting settings: SoftTargetInteract, SoftTargetInteractArc, SoftTargetNameplateInteract, SoftTargetIconGameObject and SoftTargetIconInteract
 - **Fishing key** (only if you set one) changes SoftTargetInteract, SoftTargetInteractArc and SoftTargetInteractRange for as long as your line is out
 - **Hear the splash better** (off by default) changes the effects, music, ambience and dialog volume while you fish
 
 ## What it shares
 With your own guild only, and only between people who have this add-on: your level, professions and recipes, and what you find in lockboxes, from skinning, at trainers and as gear drops. Both can be switched off under Settings, Farming.
+
+The add-on also tells its own version number, and nothing else, to your guild, your group and people near you in cities and inns. That is how it can say when a newer version is out.
 
 ## Commands
 - `/satchel`: open or close the book

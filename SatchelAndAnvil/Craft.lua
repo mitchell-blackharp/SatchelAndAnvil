@@ -27,6 +27,8 @@ local GATHER = {Fishing=true, Herbalism=true, Skinning=true}
 local BOTTOM = 478 -- where a list on the left page ends
 local GREEN, RED, GREY = "ff146b1a", "ff9c1c10", "ff6e4f30"
 local prof, filter, word, view = nil, "all", "", nil
+local teach -- the right page shows the trainers of the open profession
+local showTrainers
 local from -- on Missing and Learn now: only recipes from trainers, vendors...
 local counts = {} -- missing recipes per zone, see further down
 local places -- where a recipe can be learned, see further down
@@ -191,6 +193,7 @@ local function recipeIcon(r)
   if r.item then return itemIcon(r.item) end
   return call((C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture, r.spell) or profIcon(r.prof)
 end
+local cap = {} -- how high your skill can go right now, per profession, when the game tells
 local function mySkill(p)
   local line
   for _, x in ipairs(PROFS) do if x[1] == p then line = x[2] end end
@@ -198,8 +201,8 @@ local function mySkill(p)
     for n = 1, 6 do
       local i = select(n, GetProfessions())
       if i then
-        local name, _, level, _, _, _, l = GetProfessionInfo(i)
-        if l == line or name == p then return level end
+        local name, _, level, max, _, _, l = GetProfessionInfo(i)
+        if l == line or name == p then cap[p] = max; return level end
       end
     end
   end
@@ -725,7 +728,7 @@ local function line(parent)
   b.stop:SetScript("OnClick", function() C.Track(b.recipe, false) end)
   b:SetScript("OnClick", function(self)
     local r = self.recipe
-    if ui.chapter() ~= "list" then view = r; return ui.refresh() end
+    if ui.chapter() ~= "list" then view, teach = r, nil; return ui.refresh() end
     if self.adds then return add(1) end
     if r.want then return C.OpenMaterial(r.want) end
     C.OpenRecipe(r)
@@ -861,6 +864,8 @@ local function build()
   W = ui.window()
   if W.craft then return end
   local c = CreateFrame("Frame", nil, W.left); c:SetAllPoints(); W.craft = c
+  c.teach = FF.Button(c, "Trainers", 80, 22); c.teach:SetPoint("BOTTOMLEFT", 14, 12)
+  c.teach:SetScript("OnClick", function() teach = not teach or nil; ui.refresh() end)
   c.f = {}
   local x = 14
   for _, f in ipairs(FILTERS) do
@@ -948,6 +953,12 @@ local function sourceOf(r)
   r.from = best
   return best
 end
+-- In words, such as "Trainers" or "World drops"
+function C.From(r)
+  load()
+  local k = sourceOf(r)
+  for _, g in ipairs(GROUPS) do if g[1] == k and k ~= "x" then return g[2] end end
+end
 -- What stands on the left page, line by line. Missing and Learn now are grouped by where a recipe comes from.
 local function lineup()
   local list = recipes()
@@ -980,7 +991,7 @@ local function tracked()
   return out
 end
 function C.OpenProf(p)
-  prof, view, filter, word, from = p, nil, "all", "", nil
+  prof, view, filter, word, from, teach = p, nil, "all", "", nil, nil
   build(); W.craft.box:SetText("")
   -- Start at the recipes for your own skill.
   local mine, at = mySkill(p) or 0, 1
@@ -993,14 +1004,14 @@ function C.OpenRecipe(r)
     hidden[r.spell], bySpell[r.spell] = nil, r
     table.insert(byProf[r.prof], r); table.sort(byProf[r.prof], bySkill)
   end
-  prof, filter, word, from = r.prof, "all", "", nil
+  prof, filter, word, from, teach = r.prof, "all", "", nil, nil
   build(); W.craft.box:SetText("")
   for i, o in ipairs(byProf[prof]) do
     if o == r then view = r; return ui.open("craft", i) end
   end
 end
 -- Turning a page or picking a tab forgets the open recipe; the Recipes tab goes back to all professions.
-function C.Leave(chapter) view = nil; if chapter == "craft" then prof = nil end end
+function C.Leave(chapter) view, teach = nil, nil; if chapter == "craft" then prof = nil end end
 
 local TYPE = {T="Trainer: ", V="Vendor: ", Q="", D="Drop: ", W="", w=""}
 local PIC = {T="Interface\\Icons\\INV_Misc_Book_09", V="Interface\\Icons\\INV_Misc_Coin_01", Q="Interface\\Icons\\INV_Misc_Note_01",
@@ -1090,7 +1101,7 @@ local function learnLines(r)
       if no then t = t.." |c"..GREY.."("..no.." doesn't teach it, so maybe others don't either)|r" end
     end
     local place = kind == "D" and (t:find("^Drops ") or t:find("^Lies ") or t:find("^Found "))
-    local line = {(place and "" or TYPE[kind])..t:gsub("~", ","), PIC[kind], at, trainer=nearest, who=nearest and at and at.name or not place and kind ~= "W" and who or nil}
+    local line = {(place and "" or TYPE[kind])..t:gsub("~", ","), PIC[kind], at, src=tonumber(n), trainer=nearest, who=nearest and at and at.name or not place and kind ~= "W" and who or nil}
     local zone = not at and (p[2] or t:match("^Drops in (.+)$"))
     if zone and FF.zones[zone] then line.zone = zone end -- no exact spot known, but the zone has a page
     if side ~= "-" and letter and side ~= letter then
@@ -1156,6 +1167,48 @@ function C.CheckLearned()
   end
 end
 
+-- The quests before the one that gives a recipe, in order, the one with the recipe last. Nothing when there are none I know of.
+-- {{id=, level=, name=, who=, at= place, done=}, ...}, and the first one you still have to do
+local function questLine(r, src)
+  local ids = src and FF.questLines[src]
+  if not ids then return end
+  local list, next_ = {}, nil
+  for id in ids:gmatch("%d+") do
+    id = tonumber(id)
+    local level, _, place, who, name = FF.quests[id]:match("^(%d+);(.);([^;]*);([^;]*);(.*)$")
+    local map, x, y = place:match("^(%d+):([%d.]+):([%d.]+)$")
+    local q = {id=id, level=tonumber(level), name=name, who=who ~= "" and who or nil}
+    if map then
+      map = tonumber(map)
+      q.at = {map=map, x=tonumber(x)/100, y=tonumber(y)/100, name=who ~= "" and who or name, zone=ui.zoneOf(map) or "", spell=r.spell}
+    end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+      local good, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, id)
+      q.done = good and not ui.secret(done) and done and true or false
+    end
+    list[#list+1] = q
+  end
+  -- Whatever comes before one you did is behind you too.
+  local past
+  for i = #list, 1, -1 do past = past or list[i].done; if past then list[i].done = true end end
+  for _, q in ipairs(list) do if not q.done then next_ = q break end end
+  return list, next_
+end
+local function goTo(r, at)
+  if not at then return end
+  me.track[r.spell] = true; me.goal = at
+  FF.Nodes.Mark(at.map, at.x*100, at.y*100, at.name); FF.Nodes.Retarget()
+end
+local lineOpen -- which questline is unfolded: "spell:source"
+local function showLine(r, list, next_)
+  for i, q in ipairs(list) do
+    local note = (q.who and "From "..q.who or "")..(q.at and (q.who and ", " or "In ")..q.at.zone or "")..(q.level > 0 and (q.who or q.at) and ", level "..q.level or q.level > 0 and "Level "..q.level or "")
+    note = note..(q.done and "\n|c"..GREEN.."Done|r" or q == next_ and "\n|c"..RED.."Do this one next|r" or "")
+    row(nil, i..". "..q.name..(i == #list and "  |c"..GREY.."gives the recipe|r" or ""), note ~= "" and note or nil,
+      q.at and function() goTo(r, q.at); ui.refresh() end or nil, q.done and "Interface\\RaidFrame\\ReadyCheck-Ready" or PIC.Q, not q.done and q.who or nil)
+  end
+end
+
 local function showRecipe(r)
   W.icon:SetTexture(recipeIcon(r)); W.icon:Show(); W.icon.recipe = r
   W.title:SetText(r.name)
@@ -1191,8 +1244,18 @@ local function showRecipe(r)
       local at = s[3]
       local note = at and (s.trainer and "Nearest I know: "..at.name..", "..at.zone..". Click to track it on screen."
         or "Click to track "..(at.door and "the entrance" or "it").." on screen and mark it on your map") or s.zone and "Click to open this zone" or nil
-      row(nil, s[1], note, at and function() me.track[r.spell] = true; me.goal = at; FF.Nodes.Mark(at.map, at.x*100, at.y*100, at.name) FF.Nodes.Retarget() ui.refresh() end
-        or s.zone and function() ui.openZonePage(s.zone) end or nil, s[2], s.who)
+      local quests, next_ = questLine(r, s.src)
+      local key = quests and r.spell..":"..s.src
+      if quests then
+        local n = #quests - 1
+        row(nil, s[1], ("|c%s%d %s before it.|r %s"):format(GREY, n, n == 1 and "quest comes" or "quests come",
+          lineOpen == key and "Click to fold it up" or "Click to see the whole line and track the next one"), function()
+          if lineOpen == key then lineOpen = nil else lineOpen = key; goTo(r, next_ and next_.at or at) end
+          ui.refresh()
+        end, s[2], s.who)
+        if lineOpen == key then showLine(r, quests, next_) end
+      else row(nil, s[1], note, at and function() me.track[r.spell] = true; me.goal = at; FF.Nodes.Mark(at.map, at.x*100, at.y*100, at.name) FF.Nodes.Retarget() ui.refresh() end
+        or s.zone and function() ui.openZonePage(s.zone) end or nil, s[2], s.who) end
     end
     for _, id in ipairs(C.Scrolls(r)) do
       local price = FF.Profit.PriceText(id)
@@ -1211,6 +1274,8 @@ local function showRecipe(r)
   local m = materials(r)
   for _, x in ipairs(m) do matRow(x[1], x[2], count(x[1])) end
   if #m == 0 then row(nil, GATHER[r.prof] and "I don't know what this needs yet" or "Open your "..r.prof.." window once and the materials appear here.") end
+  local top, note = FF.Profit.Sum(r)
+  if top then heading("Cost and profit"); row(nil, top, note, nil, "Interface\\Icons\\INV_Misc_Coin_01") end
   ui.fit(y, math.max(76, 37 + W.title:GetStringHeight() + W.info:GetStringHeight()))
   W.add:SetText(me.list[r.spell] and "Remove from my list" or "Add to my list"); W.add:Show()
   if not k and #places(r) > 0 then
@@ -1231,13 +1296,89 @@ local function putLine(b, r, how, note)
   b.num:SetShown(n and true or false); b.minus:SetShown(n and true or false); b.plus:SetShown(n or b.adds or false)
   if n and not b.num.r then b.num:SetText(n) end
   b.stop:SetShown(how == "list" and not head and not n)
-  b.right:SetText(""); b.tick:SetShown(not head and not how and known(r) or false); b.sel:SetShown(not head and r == view)
+  b.right:SetText(""); b.tick:SetShown(not head and not how and known(r) or false); b.sel:SetShown(not head and r == view and not (teach and not how))
   if head then return end
   b.icon:SetTexture(recipeIcon(r))
   if not how then
     local mine = mySkill(r.prof)
     b.right:SetText("|c"..(not mine and GREY or mine >= r.skill and GREEN or RED)..(r.skill > 0 and r.skill or "?").."|r")
   end
+end
+
+local HINT = {["Annora, inside Uldaman"]="The pin is the back entrance of the dungeon. She only appears once you kill all the scorpids there."}
+-- Three professions go past 150 with a book and past 225 with a quest, not with a trainer.
+-- {skill you need, up to, side, what, who, map, x, y, more, the book}
+local STEPS = {
+  Fishing={
+    {125, 225, "-", "Book: Expert Fishing - The Bass and You", "Old Man Heming", 1434, 27.4, 77.1, "Level 20, about 1 gold. In the fishing shop in Booty Bay.", 16083},
+    {225, 300, "-", "Quest: Nat Pagle, Angler Extreme", "Nat Pagle", 1445, 58.6, 60.0, "Level 35. He asks for four special fish from four zones."}},
+  Cooking={
+    {125, 225, "A", "Book: Expert Cookbook", "Shandrina", 1440, 49.5, 67.1, "At Mystral Lake.", 16072},
+    {125, 225, "H", "Book: Expert Cookbook", "Wulan", 1443, 26.2, 69.7, "In Shadowprey Village.", 16072},
+    {225, 300, "-", "Quest: Clamlette Surprise", "Dirge Quikcleave", 1446, 52.6, 28.1, "Level 35. Bring 12 Giant Eggs, 10 Zesty Clam Meat and 20 Alterac Swiss."}},
+  ["First Aid"]={
+    {125, 225, "A", "Book: Expert First Aid - Under Wraps", "Deneb Walker", 1417, 27.0, 58.8, "About 1 gold. In Stromgarde Keep.", 16084},
+    {125, 225, "H", "Book: Expert First Aid - Under Wraps", "Balai Lok'Wein", 1445, 36.4, 30.4, "About 1 gold. In Brackenwall Village.", 16084},
+    {225, 300, "A", "Quest: Triage", "Doctor Gustaf VanHowzen", 1445, 67.7, 48.9, "Level 35. On Theramore Isle."},
+    {225, 300, "H", "Quest: Triage", "Doctor Gregory Victor", 1417, 73.4, 36.8, "Level 35. In Hammerfall."}},
+}
+-- All trainers of the open profession on your side, the nearest first. Those who teach what fits your skill come first.
+function showTrainers()
+  local mine, letter = mySkill(prof), myLetter()
+  local want = tostring(not mine and 1 or mine <= 75 and 1 or mine <= 150 and 2 or mine <= 225 and 3 or 4)
+  for _, p in ipairs(PROFS) do if p[1] == prof then W.icon:SetTexture(p[3]) end end
+  W.icon:Show(); W.title:SetText(prof.." trainers")
+  W.info:SetText((mine and "|c"..GREEN.."Your skill: "..mine.."|r" or "You haven't learned this").."\nClick one to see it on the map")
+  -- The next rank can be learned a little before you need it: at 50, 125 and 200.
+  local soon = mine and tostring(mine < 50 and 1 or mine < 125 and 2 or mine < 200 and 3 or 4) or "1"
+  local fit, rest = {}, {}
+  for _, t in ipairs(FF.trainers[prof]) do
+    if t[2] == "-" or not letter or t[2] == letter then
+      local at = {map=t[5], x=t[6]/100, y=t[7]/100, name=t[1], zone=t[4]}
+      local top = 0
+      for d in t[3]:gmatch("%d") do top = math.max(top, tonumber(d)) end
+      local set = (t[3]:find(want, 1, true) or t[3]:find(soon, 1, true)) and fit or rest
+      set[#set+1] = {at=at, top=top, far=FF.Nodes.Distance(at) or math.huge}
+    end
+  end
+  local steps = STEPS[prof]
+  local function showSteps()
+    heading("Past 150 and 225: no trainer")
+    for _, s in ipairs(steps) do
+      if s[3] == "-" or not letter or s[3] == letter then
+        local at = {map=s[6], x=s[7]/100, y=s[8]/100, name=s[5], zone=ui.zoneOf(s[6]) or ""}
+        local done = mine and (mine > s[1] and mine > s[2] - 75 or (cap[prof] or 0) >= s[2])
+        local now = not done and mine and mine >= s[1]
+        local price = s[10] and FF.Profit.PriceText(s[10])
+        local ah = s[10] and FF.Profit.Ready() and "\n|c"..INK.."Auction house: "..(price and price:gsub(" each", "", 1) or "not seen there yet").."|r" or ""
+        row(s[10], s[4], ("Up to %d, needs skill %d. %s, %s. %s%s%s"):format(s[2], s[1], s[5], at.zone, s[9], ah,
+          done and "\n|c"..GREEN.."Done|r" or now and "\n|c"..RED.."Do this one now|r" or ""),
+          function() me.goal = at; FF.Nodes.Mark(at.map, at.x*100, at.y*100, at.name); FF.Nodes.Retarget() end,
+          done and "Interface\\RaidFrame\\ReadyCheck-Ready" or s[4]:find("^Book") and PIC.T or PIC.Q, not done and s[5] or nil)
+      end
+    end
+  end
+  local function show(set)
+    table.sort(set, function(a, b)
+      if a.far ~= b.far then return a.far < b.far end
+      if a.at.zone ~= b.at.zone then return a.at.zone < b.at.zone end
+      return a.at.name < b.at.name
+    end)
+    for i, x in ipairs(set) do
+      local at = x.at
+      row(nil, at.name, at.zone..(x.top == 0 and ", for specialists" or steps and ", teaches up to "..math.min(150, x.top*75)..(x.top > 2 and ", and later recipes" or "") or ", teaches up to "..x.top*75)
+        ..(x.far < math.huge and "\n"..(i == 1 and set == fit and "|c"..GREEN.."Nearest to you: |r" or "")..FF.Far(x.far, 10).." away" or "")
+        ..(HINT[at.name] and "\n"..HINT[at.name] or ""),
+        function() me.goal = at; FF.Nodes.Mark(at.map, at.x*100, at.y*100, at.name); FF.Nodes.Retarget() end, PIC.T, at.name:match("^[^,]+"))
+    end
+  end
+  if steps and mine and mine >= 100 then showSteps() end
+  if steps and #fit == 0 then for i, x in ipairs(rest) do fit[i] = x end; rest = {} end
+  heading(steps and mine and mine >= 125 and "Trainers" or mine and "For your skill" or "Where to start")
+  if #fit > 0 then show(fit) else row(nil, "No trainer I know teaches this rank", "It may come from a book or a quest.") end
+  if #rest > 0 then heading("Other trainers"); show(rest) end
+  if steps and not (mine and mine >= 100) then showSteps() end
+  ui.fit(y, math.max(76, 37 + W.title:GetStringHeight() + W.info:GetStringHeight()))
 end
 
 function C.ShowRecipes()
@@ -1267,7 +1408,10 @@ function C.ShowRecipes()
   if not view then for _, r in ipairs(list) do if not r.head then view = r break end end end
   recipeList = recipeList or FF.List(W.left, 30, 1, line)
   recipeList:Set(#list, grouped and 100 or 74, BOTTOM, function(b, i) putLine(b, list[i]) end, FF.Start())
-  if view then showRecipe(view)
+  local some = FF.trainers[prof] ~= nil
+  W.craft.teach:SetShown(some); W.craft.teach:Choose(teach and some or false)
+  if teach and some then showTrainers()
+  elseif view then showRecipe(view)
   elseif filter ~= "all" and not me.scanned[prof] and not GATHER[prof] then W.empty:SetText("Open your "..prof.." window once, so the book knows which recipes you have.")
   else W.empty:SetText("No recipes here. Try another filter.") end
 end

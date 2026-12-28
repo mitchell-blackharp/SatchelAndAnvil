@@ -405,9 +405,10 @@ function L.Look(pins, perYard)
 end
 
 ---------------------------------------------------------------- the marker in the game world
--- Add-ons can't draw in the world, but the herb or vein you face can get a
+-- Add-ons can't draw in the world, but the herb or vein next to you can get a
 -- nameplate, and a picture can hang on that. These game settings switch it on.
-local WANT = {SoftTargetInteract="3", SoftTargetNameplateInteract="1", SoftTargetIconGameObject="1", SoftTargetIconInteract="1"}
+-- Arc 2: all around you, not only what you face.
+local WANT = {SoftTargetInteract="3", SoftTargetInteractArc="2", SoftTargetNameplateInteract="1", SoftTargetIconGameObject="1", SoftTargetIconInteract="1"}
 local mark, late
 function L.Apply()
   if InCombatLockdown() then late = true return end

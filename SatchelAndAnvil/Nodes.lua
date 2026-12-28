@@ -18,8 +18,8 @@ local BONUS = {[249391]=true, [249425]=true, [12363]=true, [2452]=true, [8153]=t
 FF.BONUS = BONUS
 local DEFAULTS = {map=true, mini=true, herb=true, ore=true, fish=true, style="item",
   size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, book=100,
-  near=true, live=true, world=true, zoneMap=true, zoneWorld=false, spots=false, mats=true, tips=true, tipList=true, tipAlts=true, tipUses=true, tipFarm=true, tipEnch=true, tipMob=true, guildShare=true, onTop=false, hideFight=false, hideInst=true, backButton=false, mineOnly=true, routeLine=true,
-  routeWide=3, routeReach=35, minibutton=true, arrow=100, vendor=true, coolSay=true, levelSay=true, lureSay=true, splash=false, splashVol=100, dealSay=true, takeRoutes=true, shareBoxes=true, farmSize=100, farmBack=60, portraits=true}
+  near=true, live=true, world=true, zoneMap=true, zoneWorld=false, spots=false, mats=true, tips=true, tipList=true, tipAlts=true, tipUses=true, tipFarm=true, tipEnch=true, tipMob=true, guildShare=true, onTop=false, hideFight=false, hideInst=true, backButton=false, mineOnly=true, routeLine=true, routeMini=true, routeHills=true,
+  routeWide=3, routeReach=35, minibutton=true, arrow=100, vendor=true, coolSay=true, levelSay=true, lureSay=true, metric=false, splash=false, splashVol=100, dealSay=true, takeRoutes=true, shareBoxes=true, farmSize=100, farmBack=60, portraits=true}
 N.Defaults = DEFAULTS
 
 local function ok(v) return v ~= nil and not ui.secret(v) end
@@ -38,6 +38,14 @@ end
 
 ---------------------------------------------------------------- places
 local sizes = {}
+-- A distance as you want to read it. The game itself counts in yards. by: rounded to this many
+function FF.Far(yards, by)
+  local metric = db.icons.metric
+  local d = metric and yards*0.9144 or yards
+  if d >= 1000 then return metric and ("%.1f km"):format(d/1000) or ("%.1fk yards"):format(d/1000) end
+  by = by or 1
+  return ("%d %s"):format(math.max(by > 1 and by or 0, math.floor(d/by + 0.5)*by), metric and "metres" or "yards")
+end
 local function mapSize(id)
   if not sizes[id] then
     local w, h = call(C_Map.GetMapWorldSize, id)
@@ -632,21 +640,52 @@ local function closeFade(n, far)
   if not set.near or n.kind == "fish" or FF.Live.Finding(n.kind) == false then return 1 end
   return math.max(0, math.min(1, (far - 0.22)/0.18))
 end
+-- Yards and pixels from the middle of the minimap to its edge, and how far it is turned
+local function miniView()
+  local turned = call((C_CVar and C_CVar.GetCVar) or GetCVar, "rotateMinimap") == "1"
+  local facing = turned and call(GetPlayerFacing) or 0
+  if not ok(facing) then facing = 0 end
+  -- The game counts facing against the clock. When you turn left, the ground on the minimap turns right.
+  return minimapYards(), Minimap:GetWidth()/2, math.cos(facing), -math.sin(facing)
+end
 local inView, perYard = {}, 1
+-- Without this the game puts every picture on a whole pixel, and slow movement looks shaky.
+local function noSnap(f)
+  if not f.GetRegions then return end
+  for _, r in ipairs({f:GetRegions()}) do
+    if r.SetSnapToPixelGrid then r:SetSnapToPixelGrid(false); r:SetTexelSnappingBias(0) end
+  end
+end
+-- Between two full rounds: only moves what is already there, and only when you moved or turned.
+local lastX, lastY, lastCos, lastSin, lastYards
+local function glide()
+  if not Minimap:IsVisible() then return end
+  local map, px, py = position()
+  if not map then return end
+  local yards, half, cos, sin = miniView()
+  if px == lastX and py == lastY and cos == lastCos and sin == lastSin and yards == lastYards then return end
+  lastX, lastY, lastCos, lastSin, lastYards = px, py, cos, sin, yards
+  if inView.map == map then
+    local w, h = mapSize(map)
+    local k = half/yards
+    for i, v in ipairs(inView) do
+      local east, north = (v[1].x-px)*w, (py-v[1].y)*h
+      v[2], v[3] = (east*cos - north*sin)*k, (east*sin + north*cos)*k
+      miniPins[i]:SetPoint("CENTER", Minimap, "CENTER", v[2], v[3])
+    end
+  end
+  FF.Routes.LayoutMini(yards, half, cos, sin)
+end
 local function layoutMini()
   local used = 0
   wipe(inView)
   local map, px, py
   if set.mini then map, px, py = position() end
+  inView.map = map
   local list = map and db.nodes[map]
   if list and #list > 0 then
     local w, h = mapSize(map)
-    local yards = minimapYards()
-    local half = Minimap:GetWidth()/2
-    local turned = call((C_CVar and C_CVar.GetCVar) or GetCVar, "rotateMinimap") == "1"
-    local facing = turned and call(GetPlayerFacing) or 0
-    if not ok(facing) then facing = 0 end
-    local cos, sin = math.cos(facing), math.sin(facing)
+    local yards, half, cos, sin = miniView()
     for _, n in ipairs(list) do
       local east, north = (n.x-px)*w, (py-n.y)*h
       if set[n.kind] and east*east + north*north < (yards*0.93)^2 then
@@ -659,6 +698,7 @@ local function layoutMini()
           -- Show tooltips, but let clicks reach the minimap underneath.
           if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
           miniPins[used] = b
+          noSnap(b)
         end
         local state = FF.Live.State(n)
         if b.node ~= n or b.look ~= N.look or b.state ~= state then
@@ -979,6 +1019,11 @@ function N.Distance(t)
   local n, w = offset(t, map, x, y)
   return n and math.sqrt(n*n + w*w) or nil
 end
+-- How far north and west a place is from you, in yards.
+function N.Offset(t)
+  local map, x, y = position()
+  return offset(t, map, x, y)
+end
 N.MapSize = mapSize
 -- For the farm routes: every place of one kind, from the Classic spots and from what you found yourself.
 function N.Places(zone, map, key)
@@ -1036,10 +1081,16 @@ local function pointArrow()
     plain(-math.pi/2, 0.35, 1, 0.35); arrow.info:SetText("|cff55ff55You're there!|r")
     return
   end
-  local away = d >= 1000 and ("%.1fk yards"):format(d/1000) or ("%d yards"):format(d)
+  if goal.turn then -- the way bends: point along it, and count the yards you really have to go
+    local a, b = offset(goal.turn, map, x, y)
+    if a and a*a + b*b > 4 then n, w = a, b end
+    d = math.max(d, goal.left or 0)
+  end
+  local note = goal.note and "\n"..goal.note or ""
+  local away = FF.Far(d)
   local speed = call(GetUnitSpeed, "player")
   if ok(speed) and speed > 1 then away = away..", about "..clock(d/speed) end
-  arrow.info:SetText(place.."\n"..away)
+  arrow.info:SetText(place.."\n"..away..note)
   local facing = call(GetPlayerFacing)
   if ok(facing) then
     local turn = math.atan2(w, n) - facing
@@ -1047,7 +1098,7 @@ local function pointArrow()
     local off = math.abs(math.atan2(math.sin(turn), math.cos(turn)))/math.pi
     arrow.pic:SetVertexColor(math.min(1, 0.3 + off*2), math.max(0.25, 1 - off*0.9), 0.25)
   else
-    plain(math.pi/2, 0.55, 0.55, 0.55); arrow.info:SetText(place.."\n"..away.." to the "..heading(n, w))
+    plain(math.pi/2, 0.55, 0.55, 0.55); arrow.info:SetText(place.."\n"..away.." to the "..heading(n, w)..note)
   end
 end
 -- Picks what to point at: the place you clicked, otherwise the nearest tracked recipe.
@@ -1174,7 +1225,8 @@ function N.Login(shared, saved)
       if session() and session().since then local z = here(); if z then z.time = z.time + spent end end
       spent = 0
     end
-    if wait >= 0.1 then wait = 0; layoutMini(); FF.Live.Look(inView, perYard) end
+    if wait >= 0.1 then wait = 0; layoutMini(); FF.Routes.LayoutMini(miniView()); FF.Live.Look(inView, perYard)
+    else glide() end
   end)
   drawFarm()
   FF.Routes.Login(ui, db, me)

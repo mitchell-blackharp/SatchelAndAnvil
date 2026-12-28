@@ -85,6 +85,106 @@ function R.Plan(zone, map, key)
   return out
 end
 
+---------------------------------------------------------------- the way from stop to stop
+-- Where I know the ground, the line goes around hills, and around water when that's quicker.
+local ways = setmetatable({}, {__mode="k"}) -- per stop: the way to the one after it
+local corner = {} -- the top left of each zone map: everything else is measured from there
+local lead -- the way from you to the next stop
+local dirty -- something new to draw
+local TINT = {up="ffff9a40", water="ff6fb8ff"}
+local function around(r) return r and db.icons.routeHills and FF.Ways.Knows(r.map) or false end
+local function wayFrom(r, i)
+  local w = around(r) and ways[r.pts[i]]
+  return w and w.to == r.pts[i % #r.pts + 1] and w.pts or nil
+end
+local function prepare(r)
+  local n = r and #r.pts or 0
+  if n < 2 or not around(r) then return end
+  for i = 1, n >= 3 and n or n - 1 do
+    local p, q = r.pts[i], r.pts[i % n + 1]
+    if not ways[p] or ways[p].to ~= q then
+      local w = {to=q}
+      ways[p] = w
+      FF.Ways.Speed()
+      FF.Ways.Ask(r.map, p, q, function(pts) w.pts = pts; w.none = pts == nil; dirty = true end)
+    end
+  end
+end
+local function name(kind, d) return ("|c%s%s %s|r"):format(TINT[kind], kind == "up" and "uphill" or "swim", FF.Far(d, 5)) end
+-- What the stretch between two stops is like, for example "240 yards, uphill 60 yards, swim 40 yards"
+local function summary(pts)
+  local all, up, water = 0, 0, 0
+  for _, p in ipairs(pts) do
+    all = all + p.d
+    if p.kind == "up" then up = up + p.d elseif p.kind == "water" then water = water + p.d end
+  end
+  return FF.Far(all, 5)..(up > 0 and ", "..name("up", up) or "")..(water > 0 and ", "..name("water", water) or "")
+end
+-- What comes next on your way. first = yards left of the piece you are on, which ends at point k.
+local function ahead(pts, k, first)
+  local list = {}
+  for i = k, #pts do
+    local d, kind = i == k and first or pts[i].d, pts[i].kind
+    local last = list[#list]
+    if last and last.kind == kind then last.d = last.d + d else list[#list+1] = {kind=kind, d=d} end
+  end
+  if list[1] and list[1].kind then return "Now "..name(list[1].kind, list[1].d) end
+  local out = {}
+  local last
+  for _, s in ipairs(list) do
+    if s.kind and last and last.kind == s.kind then last.d = last.d + s.d
+    elseif s.kind and #out < 2 then last = {kind=s.kind, d=s.d}; out[#out+1] = last
+    elseif s.kind then break end
+  end
+  for i, s in ipairs(out) do out[i] = name(s.kind, s.d) end
+  if #out > 0 then return "Ahead: "..table.concat(out, ", then ") end
+end
+-- Leads you along the way instead of straight at the stop.
+local function guide(r)
+  local goal = me.goal
+  goal.turn, goal.left, goal.note = nil, nil, nil
+  if not around(r) then lead = nil return end
+  corner[r.map] = corner[r.map] or {map=r.map, x=0, y=0}
+  local north, west = FF.Nodes.Offset(corner[r.map])
+  if not north then lead = nil return end
+  local w, h = FF.Nodes.MapSize(r.map)
+  local here, to, now = {x=west/w, y=north/h}, r.pts[r.at], GetTime()
+  if here.x < 0 or here.y < 0 or here.x > 1 or here.y > 1 then lead = nil return end
+  local lost = lead and now - lead.since > 4 and (lead.off and lead.off > 60 or lead.failed and now - lead.since > 10)
+  if not lead or lead.to ~= to or lost then
+    local new = {to=to, since=now, pts=lead and lead.to == to and lead.pts or nil}
+    lead = new
+    FF.Ways.Speed()
+    FF.Ways.Ask(r.map, here, to, function(pts) new.pts = pts; new.failed = pts == nil; dirty = true end, true)
+  end
+  local pts = lead.pts
+  if not pts or #pts < 2 then return end
+  -- The point of the way closest to you
+  local seg, t, off
+  for i = 1, #pts - 1 do
+    local a, b = pts[i], pts[i+1]
+    local dx, dy = (b.x-a.x)*w, (b.y-a.y)*h
+    local px, py = (here.x-a.x)*w, (here.y-a.y)*h
+    local long = dx*dx + dy*dy
+    local f = long > 0 and math.max(0, math.min(1, (px*dx + py*dy)/long)) or 0
+    local d = math.sqrt((px - dx*f)^2 + (py - dy*f)^2)
+    if not off or d < off then seg, t, off = i, f, d end
+  end
+  lead.off, lead.seg = off, seg
+  local a, b = pts[seg], pts[seg+1]
+  lead.from = {x=a.x + (b.x-a.x)*t, y=a.y + (b.y-a.y)*t}
+  local rest = b.d*(1 - t)
+  local left = off + rest
+  for i = seg + 2, #pts do left = left + pts[i].d end
+  -- Point a little ahead on the way, so the arrow turns before the corner does.
+  local reach, i, at = 25, seg + 1, lead.from
+  local piece = rest
+  while piece < reach and i < #pts do reach = reach - piece; at = pts[i]; i = i + 1; piece = pts[i].d end
+  local f = piece > 0 and math.min(1, reach/piece) or 1
+  goal.turn = {map=r.map, x=at.x + (pts[i].x-at.x)*f, y=at.y + (pts[i].y-at.y)*f}
+  goal.left, goal.note = left, ahead(pts, seg + 1, rest)
+end
+
 ---------------------------------------------------------------- walking it
 local function aim()
   local r = me.route
@@ -94,7 +194,8 @@ local function aim()
 end
 function R.Active() return me and me.route end
 function R.Stop()
-  me.route = nil
+  me.route = nil; lead = nil
+  FF.Ways.Clear()
   if me.goal and me.goal.route then me.goal = nil end
   FF.Nodes.Retarget(); ui.updateMap()
 end
@@ -139,11 +240,19 @@ function R.Start(zone, map, name, pts)
     local d = FF.Nodes.Distance({map=map, x=p.x, y=p.y})
     if d and (not near or d < near) then near = d; r.at = i end
   end
+  FF.Ways.Clear(); lead = nil
   me.route = r
+  prepare(r)
   aim(); ui.updateMap()
   ui.say(("%s: %d stops in %s. The arrow leads the way. Click it to skip a stop, shift-click it to leave that spot out for good, right-click it to end the route."):format(name, #pts, zone))
 end
+local edit, showWay -- the route you are drawing: {map, zone, pts}
 local function tick()
+  if dirty then
+    dirty = nil
+    if edit then showWay() end
+    if WorldMapFrame and WorldMapFrame:IsShown() then FF.Nodes.LayoutMap() end
+  end
   local r = me.route
   if not r then return end
   if not (me.goal and me.goal.route) then -- you picked something else to track
@@ -156,11 +265,32 @@ local function tick()
     local d = FF.Nodes.Distance({map=r.map, x=p.x, y=p.y})
     if d and d < db.icons.routeReach then return R.Next(i + 1) end
   end
+  prepare(r); guide(r)
 end
 
 ---------------------------------------------------------------- the line on the map
 local lay, lines, dots, stops = nil, {}, {}, {}
-local edit -- the route you are drawing: {map, zone, pts}
+local KIND = {up={1, 0.5, 0.15}, water={0.3, 0.65, 1}}
+-- Every piece of line: gold, green to your next stop, orange uphill, blue over water.
+local function pieces(r, put)
+  local n = #r.pts
+  local function piece(a, b, kind, now)
+    local c = KIND[kind or ""]
+    if c then put(a, b, c[1], c[2], c[3], now) elseif now then put(a, b, 0.3, 1, 0.3, now) else put(a, b, 1, 0.82, 0.2, now) end
+  end
+  local go = around(r) and lead and lead.pts and lead.seg and lead.to == r.pts[r.at or 0] and lead or nil
+  for i = 1, n >= 3 and n or n - 1 do
+    local q = i % n + 1
+    if not (go and q == r.at) then
+      local pts = wayFrom(r, i)
+      if pts then for k = 2, #pts do piece(pts[k-1], pts[k], pts[k].kind, q == r.at) end
+      else piece(r.pts[i], r.pts[q], nil, q == r.at) end
+    end
+  end
+  if go then
+    for k = go.seg + 1, #go.pts do piece(k == go.seg + 1 and go.from or go.pts[k-1], go.pts[k], go.pts[k].kind, true) end
+  end
+end
 function R.Layout(child, map)
   local r = edit and edit.map == map and edit or me and me.route and me.route.map == map and me.route or nil
   if r and r ~= edit and not db.icons.routeLine then r = nil end
@@ -172,15 +302,18 @@ function R.Layout(child, map)
   local w, h = child:GetSize()
   local scale = child:GetScale()
   if not scale or scale <= 0 then scale = 1 end
-  local legs = n >= 3 and n or n - 1
-  for i = 1, math.max(legs, 0) do
-    local l = lines[i]
-    if not l then l = lay:CreateLine(nil, "ARTWORK"); l:SetColorTexture(1, 0.82, 0.2, 0.85); lines[i] = l end
-    local a, b = r.pts[i], r.pts[i % n + 1]
-    l:SetThickness(db.icons.routeWide/scale)
-    l:SetStartPoint("TOPLEFT", lay, a.x*w, -a.y*h); l:SetEndPoint("TOPLEFT", lay, b.x*w, -b.y*h); l:Show()
+  local legs = 0
+  if n > 1 then
+    pieces(r, function(a, b, red, green, blue)
+      legs = legs + 1
+      local l = lines[legs]
+      if not l then l = lay:CreateLine(nil, "ARTWORK"); lines[legs] = l end
+      l:SetColorTexture(red, green, blue, 0.85)
+      l:SetThickness(db.icons.routeWide/scale)
+      l:SetStartPoint("TOPLEFT", lay, a.x*w, -a.y*h); l:SetEndPoint("TOPLEFT", lay, b.x*w, -b.y*h); l:Show()
+    end)
   end
-  for i = math.max(legs, 0) + 1, #lines do lines[i]:Hide() end
+  for i = legs + 1, #lines do lines[i]:Hide() end
   for i = 1, n do
     local d = dots[i]
     if not d then d = lay:CreateTexture(nil, "OVERLAY"); d:SetTexture(ROUND); dots[i] = d end
@@ -206,6 +339,9 @@ function R.Layout(child, map)
         if not now then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine("Stop "..self.i.." of "..#now.pts)
+        local before = (self.i - 2) % #now.pts + 1
+        local pts = wayFrom(now, before)
+        if pts then GameTooltip:AddLine("From stop "..before..": "..summary(pts), 1, 0.82, 0.2) end
         GameTooltip:AddLine("Click: go here next", 1, 1, 1)
         GameTooltip:AddLine("Right-click: leave this spot out, next time too", 1, 1, 1)
         GameTooltip:Show()
@@ -218,8 +354,84 @@ function R.Layout(child, map)
   for i = many + 1, #stops do stops[i]:Hide() end
 end
 
+---------------------------------------------------------------- the line on the minimap
+local mini, miniLines, miniDots = nil, {}, {}
+-- The part of a line that lies inside the round minimap. Nothing when it stays outside.
+local function inside(x1, y1, x2, y2, r)
+  local dx, dy = x2 - x1, y2 - y1
+  local a = dx*dx + dy*dy
+  if a < 0.01 then return end
+  local b, c = x1*dx + y1*dy, x1*x1 + y1*y1 - r*r
+  local root = b*b - a*c
+  if root <= 0 then return end
+  root = math.sqrt(root)
+  local from, to = math.max(0, (-b - root)/a), math.min(1, (-b + root)/a)
+  if from >= to then return end
+  return x1 + dx*from, y1 + dy*from, x1 + dx*to, y1 + dy*to
+end
+-- yards: from the middle of the minimap to its edge. half: the same in pixels. cos, sin: how far the minimap is turned.
+function R.LayoutMini(yards, half, cos, sin)
+  local r = me and me.route
+  local north, west
+  if r and db.icons.routeMini and yards and yards > 0 then
+    corner[r.map] = corner[r.map] or {map=r.map, x=0, y=0}
+    north, west = FF.Nodes.Offset(corner[r.map])
+  end
+  local usedLines, usedDots = 0, 0
+  if north then
+    if not mini then
+      mini = CreateFrame("Frame", nil, Minimap); mini:SetAllPoints(Minimap); mini:SetFrameLevel(Minimap:GetFrameLevel() + 2)
+    end
+    local w, h = FF.Nodes.MapSize(r.map)
+    local n, k, edge = #r.pts, half/yards, half*0.93
+    local function spot(p)
+      local e, u = p.x*w - west, north - p.y*h
+      return (e*cos - u*sin)*k, (e*sin + u*cos)*k
+    end
+    if n > 1 then
+      pieces(r, function(a, b, red, green, blue, now)
+        local x1, y1 = spot(a)
+        local x2, y2 = spot(b)
+        x1, y1, x2, y2 = inside(x1, y1, x2, y2, edge)
+        if not x1 then return end
+        usedLines = usedLines + 1
+        local l = miniLines[usedLines]
+        if not l then l = mini:CreateLine(nil, "ARTWORK"); miniLines[usedLines] = l end
+        l:SetColorTexture(red, green, blue, now and 0.9 or 0.7)
+        l:SetThickness(math.max(1, db.icons.routeWide*0.7))
+        l:SetStartPoint("CENTER", mini, x1, y1); l:SetEndPoint("CENTER", mini, x2, y2); l:Show()
+      end)
+    end
+    for i = 1, n do
+      local x, y = spot(r.pts[i])
+      if x*x + y*y < edge*edge then
+        usedDots = usedDots + 1
+        local d = miniDots[usedDots]
+        if not d then d = mini:CreateTexture(nil, "OVERLAY"); d:SetTexture(ROUND); miniDots[usedDots] = d
+          if d.SetSnapToPixelGrid then d:SetSnapToPixelGrid(false); d:SetTexelSnappingBias(0) end end
+        local now = r.at == i
+        d:SetSize(now and 9 or 5, now and 9 or 5)
+        if now then d:SetVertexColor(0.3, 1, 0.3, 1) else d:SetVertexColor(1, 0.82, 0.2, 1) end
+        d:ClearAllPoints(); d:SetPoint("CENTER", mini, "CENTER", x, y); d:Show()
+      end
+    end
+  end
+  for i = usedLines + 1, #miniLines do miniLines[i]:Hide() end
+  for i = usedDots + 1, #miniDots do miniDots[i]:Hide() end
+end
+
 ---------------------------------------------------------------- drawing your own
 local pad, bar
+local HOW = "Click the map to add a point. Right-click takes the last one back."
+-- Tells what the stretch you drew last is like.
+function showWay()
+  if not (edit and bar) then return end
+  local n = #edit.pts
+  local pts = n > 1 and wayFrom(edit, n - 1)
+  local w = n > 1 and around(edit) and ways[edit.pts[n-1]]
+  local none = w and w.none and w.to == edit.pts[n]
+  bar.how:SetText(pts and "Last stretch: "..summary(pts) or none and "I know no way to that point, so the line is straight." or HOW)
+end
 local function endEdit()
   edit = nil
   if pad then pad:Hide(); bar:Hide() end
@@ -252,6 +464,7 @@ function R.Draw(zone, map)
         elseif x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then edit.pts[#edit.pts+1] = {x=x, y=y} end
       end
       bar.count:SetText(#edit.pts == 1 and "1 point" or #edit.pts.." points")
+      prepare(edit); showWay()
       FF.Nodes.LayoutMap()
     end)
     bar = CreateFrame("Frame", "SatchelAndAnvilRouteBar", WorldMapFrame, "BackdropTemplate")
@@ -259,7 +472,7 @@ function R.Draw(zone, map)
     local t = ui.text(bar, "GameFontNormal", 300); t:SetPoint("TOPLEFT", 12, -10); t:SetText("Draw your farm route")
     bar.count = ui.text(bar, "GameFontHighlightSmall", 90); bar.count:SetPoint("TOPRIGHT", -12, -12); bar.count:SetJustifyH("RIGHT")
     t = ui.text(bar, "GameFontHighlightSmall", 396); t:SetPoint("TOPLEFT", 12, -28)
-    t:SetText("Click the map to add a point. Right-click takes the last one back.")
+    bar.how = t
     bar.name = CreateFrame("EditBox", "SatchelAndAnvilRouteName", bar, "InputBoxTemplate")
     bar.name:SetSize(190, 22); bar.name:SetPoint("BOTTOMLEFT", 18, 10); bar.name:SetAutoFocus(false)
     bar.name:SetScript("OnEscapePressed", bar.name.ClearFocus); bar.name:SetScript("OnEnterPressed", function(b) b:ClearFocus(); save() end)
@@ -268,7 +481,7 @@ function R.Draw(zone, map)
   end
   local n = #(db.routes[map] or {}) + 1
   edit = {zone=zone, map=map, name="My route "..n, pts={}}
-  bar.name:SetText(edit.name); bar.count:SetText("0 points")
+  bar.name:SetText(edit.name); bar.count:SetText("0 points"); showWay()
   pad:Show(); bar:Show(); FF.Nodes.LayoutMap()
 end
 
@@ -289,15 +502,17 @@ local function entry(i)
 end
 function R.Menu(zone, map, parent, stay)
   if not menu then
-    menu = CreateFrame("Frame", "SatchelAndAnvilRoutes", parent, "BackdropTemplate")
+    menu = CreateFrame("Frame", "SatchelAndAnvilRoutes", WorldMapFrame, "BackdropTemplate")
     ui.skin(menu, 0.92); menu:SetWidth(232); menu:SetFrameLevel(4200); menu:EnableMouse(true); menu:SetClampedToScreen(true)
-    menu:SetPoint("TOPLEFT", parent, "TOPRIGHT", 4, 0)
     menu.rows, menu.title = {}, ui.text(menu, "GameFontNormal", 190); menu.title:SetPoint("TOPLEFT", 10, -9)
     local b = FF.Button(menu, "x", 22, 20); b:SetPoint("TOPRIGHT", -6, -5); b:SetScript("OnClick", function() menu:Hide() end)
     menu:Hide()
   end
   if menu:IsShown() and menu.map == map and not stay then menu:Hide() return end
   menu.map = map
+  -- Beside the zone box, or above the button that stands on the map by itself
+  menu:ClearAllPoints()
+  if parent.place then menu:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", 0, 4) else menu:SetPoint("TOPLEFT", parent, "TOPRIGHT", 4, 0) end
   menu.title:SetText("Farm routes")
   local y, n = 32, 0
   local function add(label, go, del, share)
@@ -317,7 +532,7 @@ function R.Menu(zone, map, parent, stay)
   end
   if me.route then add("|cffed6b57Stop: "..me.route.name.."|r", function() menu:Hide(); R.Stop() end)
     local r = me.route
-    add("Share this route", function() menu:Hide(); FF.Share.Open(parent, r.map, r.zone, r.name, r.pts) end); y = y + 6 end
+    add("Share this route", function() menu:Hide(); FF.Share.Open(WorldMapFrame, r.map, r.zone, r.name, r.pts) end); y = y + 6 end
   add("|cffffd100Best loop for|r")
   local all, list = FF.Nodes.RouteChoices(zone, map)
   if all then add("Everything I can gather", begin(zone.." route")) end
@@ -334,10 +549,10 @@ function R.Menu(zone, map, parent, stay)
   local mine = db.routes[map] or {}
   for i, r in ipairs(mine) do
     add(r.name, function() menu:Hide(); R.Start(zone, map, r.name, r.pts) end, function() table.remove(mine, i); R.Menu(zone, map, parent, true) end,
-      function() menu:Hide(); FF.Share.Open(parent, map, zone, r.name, r.pts) end)
+      function() menu:Hide(); FF.Share.Open(WorldMapFrame, map, zone, r.name, r.pts) end)
   end
   add("|cff4dff4d+ Draw a new one|r", function() menu:Hide(); R.Draw(zone, map) end)
-  add("|cff4dff4d+ Paste a shared code|r", function() menu:Hide(); FF.Share.Paste(parent) end)
+  add("|cff4dff4d+ Paste a shared code|r", function() menu:Hide(); FF.Share.Paste(WorldMapFrame) end)
   local given = db.shared and db.shared[map] or {}
   if #given > 0 then
     y = y + 6; add("|cffffd100Shared with me|r")

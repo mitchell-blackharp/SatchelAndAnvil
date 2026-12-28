@@ -8,7 +8,7 @@ local KINDS = {
   ench = {label="Enchanting", icon="Interface\\Icons\\Trade_Engraving", line=333, color="ffb9a0ff"}, -- not gathered in zones, so not in ORDER
 }
 local ORDER = {"herb","ore","skin","fish","cloth"}
-local BUILD = "2.35.1" -- the same as in Skin.lua, the first file
+local BUILD = "2.43.0" -- the same as in Skin.lua, the first file
 local RATING = {[3]={"Best",0.3,1,0.3},[2]={"Good",1,0.85,0.2},[1]={"Some",0.93,0.42,0.34}}
 local db, window, panel, minimapButton
 local selected -- the material whose pins are on the map
@@ -607,10 +607,19 @@ function FF.FishTime(item)
   local now = bad and "|cff9e331a"..bad or (less or q < 3) and "|cff995c00it bites, but not at its best" or "|cff146b1athe best time"
   return ("%s\nNow (%d:%02d): %s|r"):format(t, h, m or 0, now)
 end
+-- Top right on the page: what it goes for at the auction house. Nothing without Auctionator.
+local function showPrice(id)
+  if not id then return end
+  local price, seen = FF.Profit.PriceShort(id)
+  if not price then return end
+  window.price:SetText(price); window.seen:SetText(seen)
+  window.price:Show(); window.seen:Show(); window.title:SetWidth(164); window.info:SetWidth(170)
+end
 -- A kind of school: where it comes up, the zone with the most places first.
 local function showSchool(r)
   window.icon:SetTexture(iconOf(r)); window.icon:Show(); window.icon.id = r.fish
   window.title:SetText(r.name)
+  showPrice(r.fish)
   window.info:SetText((r.res and "Fishing skill to start: "..inkSkill(r).."\n" or "").."About "..r.total.." places where it can come up"..(r.note and "\n"..r.note or "")
     ..(FF.FishTime(r.fish) and "\n"..FF.FishTime(r.fish) or "").."\n|cff9c4a00Places are from original Classic.|r")
   local top = math.max(76, 37 + window.title:GetStringHeight() + window.info:GetStringHeight())
@@ -642,6 +651,7 @@ local function showResource(r)
   local ench = r.kind == "ench"
   window.icon:SetTexture(iconOf(r)); window.icon:Show(); window.icon.id = r.item
   window.title:SetText(r.name)
+  showPrice(r.item)
   local all = 0
   if r.item then all = select(2, FF.Craft.UseCount(r.item)) end
   local crates = r.item and #FF.Boxes.CratesFor(r.item) or 0
@@ -767,6 +777,7 @@ local function draw()
   FF.Craft.Hide(chapter == "craft"); FF.Nodes.Hide(); FF.Home.Hide(); FF.Settings.Hide(); FF.Boxes.Hide(); FF.Guild.Hide(chapter == "guild"); FF.Profit.Hide(chapter == "gold")
   window.modes:Hide(); window.sorts:Hide(); window.fishTabs:Hide()
   window.scroll:Hide(); window.map:Hide(); window.icon:Hide(); window.beasts:Hide()
+  window.price:Hide(); window.seen:Hide(); window.title:SetWidth(260); window.info:SetWidth(266)
   window.lead:Hide(); if window.toFish then window.toFish:Hide() end; window.resTabs:Hide(); window.route:Hide(); window.want:Hide()
   window.title:SetText(""); window.info:SetText(""); window.hint:SetText(""); window.empty:SetText("")
   if GROUP[chapter] then lastGather = chapter end
@@ -983,6 +994,8 @@ local function buildWindow()
   window.icon:SetScript("OnLeave", function() FF.Craft.HideTip() end)
   window.title = write(R, "QuestTitleFont", 260); window.title:SetPoint("TOPLEFT", 76, -18)
   window.info = write(R, "GameFontNormalSmall", 266); window.info:SetPoint("TOPLEFT", window.title, "BOTTOMLEFT", 0, -5)
+  window.price = write(R, "GameFontNormal", 92); window.price:SetPoint("TOPRIGHT", window.title, "TOPLEFT", 260, -4); window.price:SetJustifyH("RIGHT")
+  window.seen = write(R, "GameFontNormalSmall", 92, FADED); window.seen:SetPoint("TOPRIGHT", window.price, "BOTTOMRIGHT", 0, -3); window.seen:SetJustifyH("RIGHT")
   window.empty = write(R, "GameFontNormal", 300); window.empty:SetPoint("TOPLEFT", 30, -120)
   window.scroll = scroller(R, "SatchelAndAnvilScroll", 312)
   window.beasts = write(window.scroll.child, "GameFontNormalSmall", 300, FADED)
@@ -1269,6 +1282,10 @@ local function layoutPanel()
   local routes = not collapsed and zoneForMap(mapID) or nil
   if routes and not FF.Nodes.CanRoute(routes) then routes = nil end
   panel.route:SetShown(routes ~= nil); panel.route.zone = routes
+  -- With the box off or folded up, the button stands on the map by itself.
+  local alone = not (panel:IsShown() and not collapsed) and zoneForMap(mapID) or nil
+  if alone and not FF.Nodes.CanRoute(alone) then alone = nil end
+  panel.routes:SetShown(alone ~= nil); panel.routes.zone = alone
   FF.Routes.MapChanged(mapID)
   if panel.list then panel.list:Hide() end
   nameBar(panel, zone)
@@ -1320,6 +1337,22 @@ local function buildPanel()
   panel.route = FF.Button(panel, "Farm routes", 220)
   panel.route:SetSize(220, 22); panel.route:SetPoint("BOTTOMLEFT", 8, 34); panel.route:SetText("Farm routes")
   panel.route:SetScript("OnClick", function(self) FF.Routes.Menu(self.zone, WorldMapFrame:GetMapID(), panel) end)
+  local own = FF.Button(WorldMapFrame, "Farm routes", 100)
+  panel.routes = own
+  own:SetSize(100, 24); own:SetFrameLevel(4000)
+  own.place = function()
+    own:ClearAllPoints(); own:SetPoint("BOTTOMLEFT", WorldMapFrame.ScrollContainer, "BOTTOMLEFT", db.rx or 12, db.ry or 46) -- above the bar with coordinates some map add-ons put there
+  end
+  own.place()
+  own:SetMovable(true); own:SetClampedToScreen(true); own:RegisterForDrag("LeftButton")
+  own:SetScript("OnDragStart", own.StartMoving)
+  own:SetScript("OnDragStop", function(f)
+    f:StopMovingOrSizing()
+    local sc = WorldMapFrame.ScrollContainer
+    db.rx, db.ry = f:GetLeft() - sc:GetLeft(), f:GetBottom() - sc:GetBottom()
+    f.place()
+  end)
+  own:SetScript("OnClick", function(self) FF.Routes.Menu(self.zone, WorldMapFrame:GetMapID(), self) end)
   panel.clear = FF.Button(panel, "Clear pins", 90)
   panel.clear:SetSize(90, 22); panel.clear:SetPoint("BOTTOMRIGHT", -8, 8); panel.clear:SetText("Clear pins")
   panel.clear:SetScript("OnClick", function() selected = nil; UpdateMap() end)
@@ -1480,7 +1513,10 @@ function FF.ResetPlaces()
   end
   put("SatchelAndAnvilFrame", "CENTER", 0, 0); put("SatchelAndAnvilArrow", "TOP", 0, -150)
   put("SatchelAndAnvilSession", "RIGHT", -260, 60); put("SatchelAndAnvilZoneBox", "LEFT", 40, 80); put("SatchelAndAnvilTracker", "LEFT", 20, 60)
-  if panel then put("SatchelAndAnvilMapPanel", "TOPLEFT", 8, -8, WorldMapFrame.ScrollContainer) end
+  if panel then
+    put("SatchelAndAnvilMapPanel", "TOPLEFT", 8, -8, WorldMapFrame.ScrollContainer)
+    db.rx, db.ry = nil, nil; panel.routes.place()
+  end
   if minimapButton then placeMinimap() end
 end
 

@@ -96,7 +96,7 @@ local heard = {} -- sender -> routes in the last minute
 local function receive(text, channel, sender)
   if not (ok(text) and ok(sender) and type(text) == "string" and type(sender) == "string") then return end
   local from = short(sender)
-  if text:find("^SAV1;") then if not isMe(from) then FF.Guild.Version(text:sub(6), channel) end return end
+  if text:find("^SAV1;") then if not isMe(from) then FF.Guild.Version(text:sub(6), channel, from) end return end
   if text:find("^SAG") then if not isMe(from) then FF.Guild.Receive(text, channel, sender) end return end
   if text:find("^SA[BKTD]") then if not isMe(from) then FF.Boxes.Receive(text, channel, sender) end return end
   if text == "got" then
@@ -414,27 +414,72 @@ function G.Receive(text, channel, sender)
 end
 
 ---------------------------------------------------------------- is there a newer version?
--- SAV1;2.31.0 = the release you have. Whoever has a newer one answers, once for everybody.
+-- An add-on can't go online, so everybody tells the version they have: to the guild, to the group, and in cities and inns to
+-- whoever is near. SAV1;2.31.0 = the release you have. Whoever has a newer one answers, once for everybody.
 local LINK = "https://www.curseforge.com/wow/addons/satchel-anvil"
-local heardNew -- the newest version anybody in the guild has
+local RELEASED = {year=2026, month=12, day=28, hour=12} -- the day FF.release came out: change both together
+local heardNew -- the newest version anybody has told about
+local toldBy, toldAt, groupSize, rested = {}, {}, 0, false
+local HEAR = {GUILD=true, PARTY=true, RAID=true, INSTANCE_CHAT=true, YELL=true}
 local function number(v)
   local a, b, c = tostring(v):match("^(%d%d?%d?)%.(%d%d?%d?)%.(%d%d?%d?)$")
   return a and a*1000000 + b*1000 + c
 end
 function G.Newer() return heardNew end
-function G.Version(v, channel)
+local function sayNew()
+  ui.say("Version "..heardNew.." is out, you have "..FF.release..". Update it in the CurseForge app, or click New version on the Home page for the link.")
+  if ui.chapter() == "home" then ui.refresh() end
+end
+-- wait: at least this many seconds since the last time on the same channel
+local function tellVersion(channel, wait)
+  if toldAt[channel] and GetTime() - toldAt[channel] < wait then return end
+  toldAt[channel] = GetTime()
+  push("SAV1;"..FF.release, channel)
+end
+function G.Version(v, channel, from)
   local theirs, mine_ = number(v), number(FF.release)
-  if channel ~= "GUILD" or not theirs or not mine_ then return end
+  if not HEAR[channel] or not theirs or not mine_ then return end
+  if channel ~= "GUILD" and theirs > mine_ + 2000000 then return end -- a stranger's joke
   if theirs < mine_ then
-    later("version", math.random(3, 25), function() push("SAV1;"..FF.release, "GUILD") end)
-  else
-    forget("version") -- somebody already said it
-    if theirs > mine_ and (not heardNew or theirs > number(heardNew)) then
-      heardNew = v
-      ui.say("Version "..v.." is out, you have "..FF.release..". Open the book and click New version on Home for the link.")
-      if ui.chapter() == "home" then ui.refresh() end
-    end
+    later("version"..channel, math.random(3, 25), function() tellVersion(channel, 20) end)
+    return
   end
+  forget("version"..channel) -- somebody already said it
+  if theirs == mine_ then return end
+  -- Kept for the next login when it's sure: from your guild, or from two different people.
+  toldBy[v] = toldBy[v] or {n=0}
+  if from and not toldBy[v][from] then toldBy[v][from] = true; toldBy[v].n = toldBy[v].n + 1 end
+  if (channel == "GUILD" or toldBy[v].n >= 2) and not (db.newest and (number(db.newest.v) or 0) >= theirs) then db.newest = {v=v, at=time()} end
+  if not heardNew or theirs > number(heardNew) then heardNew = v; sayNew() end
+end
+-- Once after you log in: what an earlier day already told, or that your version is getting old. This works all alone too.
+local function startVersion()
+  local new, now = db.newest, time()
+  if new and ((number(new.v) or 0) <= number(FF.release) or now - (new.at or 0) > 60*86400) then db.newest, new = nil, nil end
+  if new then
+    heardNew = heardNew or new.v
+    if now - (new.said or 0) > 900 then new.said = now; sayNew() end
+  elseif not heardNew and now - time(RELEASED) > 30*86400 and now - (db.oldSaid or 0) > 14*86400 then
+    db.oldSaid = now
+    ui.say("You have version "..FF.release..", which is more than a month old. Have a look on CurseForge if there is a newer one.")
+  end
+end
+local function groupChannel()
+  if IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+  return IsInRaid and IsInRaid() and "RAID" or "PARTY"
+end
+-- Every second
+local function tickVersion()
+  if G.clock == 12 then startVersion() end
+  if G.clock < 20 or G.clock % 5 ~= 0 then return end
+  local size = GetNumGroupMembers and GetNumGroupMembers() or 0
+  if not ok(size) or type(size) ~= "number" then size = 0 end
+  if size > groupSize and size > 1 then tellVersion(groupChannel(), 60) end
+  groupSize = size
+  local inside = IsInInstance and IsInInstance()
+  local rest = IsResting and IsResting() and not inside or false
+  if rest and not rested then tellVersion("YELL", 900) end -- just came into a city or inn
+  rested = rest
 end
 -- The link, ready to copy: an add-on can't open a web page.
 local link
@@ -475,8 +520,9 @@ local function tick()
   G.clock = (G.clock or 0) + 1
   if G.dirty and ui.chapter() == "guild" then G.dirty = nil; ui.refresh() end
   if G.clock == 20 and guild() and not (me.versionTold and time() - me.versionTold < 900) then
-    me.versionTold = time(); push("SAV1;"..FF.release, "GUILD")
+    me.versionTold = time(); tellVersion("GUILD", 60)
   end
+  tickVersion()
   if G.clock == 25 then
     -- A while after logging in. Not again after every /reload.
     askRoster()
@@ -564,16 +610,18 @@ local function buildPage()
     local t = strtrim(self:GetText() or ""):lower()
     if t ~= SHOW.word then SHOW.word, SHOW.who, SHOW.line = t, nil, nil; FF.at = "top"; ui.refresh() end
   end)
-  -- one small icon per profession
+  -- All, and one small icon per profession
+  left.all = FF.Button(left, "All", 32, 22); left.all:SetPoint("TOPLEFT", 13, -48)
+  left.all:SetScript("OnClick", function() SHOW.prof, SHOW.who, SHOW.line = nil, nil, nil; FF.at = "top"; ui.refresh() end)
   left.profs = {}
   local list = {}
   for _, p in ipairs(FF.Craft.Profs) do list[#list+1] = {p[2], p[3], p[1]} end
   list[#list+1] = {LOCK, "Interface\\Icons\\INV_Misc_Key_03", "Lockpicking"}
   for i, p in ipairs(list) do
     local b = CreateFrame("Button", nil, left)
-    b:SetSize(23, 26); b:SetPoint("TOPLEFT", 16 + (i-1)*23.5, -46)
+    b:SetSize(21, 26); b:SetPoint("TOPLEFT", 49 + (i-1)*21.3, -46)
     ui.hover(b); b.sel:SetColorTexture(0.75, 0.45, 0.1, 0.55)
-    b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(17, 17); b.icon:SetPoint("CENTER"); b.icon:SetTexture(p[2]); FF.Frame(b, b.icon, 2)
+    b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(16, 16); b.icon:SetPoint("CENTER"); b.icon:SetTexture(p[2]); FF.Frame(b, b.icon, 2)
     b:SetScript("OnClick", function()
       SHOW.prof = SHOW.prof ~= p[1] and p[1] or nil
       SHOW.who, SHOW.line = nil, SHOW.prof; FF.at = "top"; ui.refresh()
@@ -683,6 +731,7 @@ function G.Show()
   for _, b in ipairs(right.tabs) do b:Hide() end
   right.whisper:Hide(); right.turn:Hide(); left.count:SetText("")
   left.on:Choose(SHOW.online)
+  left.all:Choose(not SHOW.prof)
   for line, b in pairs(left.profs) do b.sel:SetShown(line == SHOW.prof) end
   if not guild() then W.empty:SetText("You're not in a guild. Join one, and this page shows what your guildies can make.") return end
   if not db.icons.guildShare then

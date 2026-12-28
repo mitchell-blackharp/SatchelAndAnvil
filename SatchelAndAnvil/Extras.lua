@@ -46,8 +46,30 @@ function X.Makers(r)
   for _, o in ipairs(others()) do if o[2].known and o[2].known[r.spell] then t[#t+1] = o[1] end end
   return #t > 0 and table.concat(t, " and ") or nil
 end
+-- Who of your characters with the right profession can make something, and who is missing the recipe:
+-- pieces of {text, good}. Second value: nobody can make it yet.
+function X.CanCraft(r)
+  local out, none = {}, true
+  local mine = K.skill(r.prof)
+  local function add(name, knows, skill, you)
+    if knows then none = false; out[#out+1] = {name.." can make it", true} return end
+    out[#out+1] = {name..(you and " are" or " is").." missing the recipe"..(skill and skill < r.skill and " (skill "..skill.." of "..r.skill..")" or ""), false}
+  end
+  if K.known(r) then add("You", true)
+  elseif mine and FF.Craft.Read(r.prof) then add("You", false, mine, true)
+  elseif mine then none = false; out[1] = {"Open your "..r.prof.." window once, then I know if you can make it"} end
+  for _, o in ipairs(others()) do
+    local c = o[2]
+    if c.known and c.known[r.spell] then add(o[1], true)
+    elseif c.scanned and c.scanned[r.prof] then add(o[1], false, c.skills and c.skills[r.prof]) end
+  end
+  if #out == 0 then out[1] = {"None of your characters has "..r.prof} end
+  return out, none
+end
 local watched
 local function saveBags()
+  me.skills = {} -- so your other characters know how far this one is
+  for p in pairs(me.scanned or {}) do me.skills[p] = K.skill(p) or nil end
   if not watched then
     watched = {}
     for id in pairs(FF.materials) do watched[id] = true end
@@ -221,6 +243,21 @@ local function scrollLines(r)
   for _, p in ipairs(X.Learners(r)) do out[#out+1] = {p[2] and "|cff4dff4d"..p[1].."|r" or p[1]} end
   return out
 end
+-- On a Craftsman's Writ: what it asks for and who of you can make it
+local function writLines(tip, w)
+  local r = FF.Craft.MadeBy(w.item)
+  local have = K.count(w.item)
+  tip:AddLine("Asks for "..w.n.." x "..K.name(w.item)..(r and " ("..r.prof..(r.skill > 0 and " "..r.skill or "")..")" or "")..(have > 0 and ", you have "..have or ""), 1, 1, 1, true)
+  if not r then return end
+  local list, none = X.CanCraft(r)
+  for _, p in ipairs(list) do
+    if p[2] then tip:AddLine(p[1], 0.3, 1, 0.3, true)
+    elseif p[2] == false then tip:AddLine(p[1], 1, 0.55, 0.35, true)
+    else tip:AddLine(p[1], 0.8, 0.8, 0.8, true) end
+  end
+  local from = none and FF.Craft.From(r)
+  if from then tip:AddLine("Recipe: "..from:sub(1, 1):lower()..from:sub(2), 0.8, 0.8, 0.8, true) end
+end
 local function addLines(tip, data)
   if not (db and db.icons.tips) or tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
   local id = data and data.id
@@ -235,11 +272,13 @@ local function addLines(tip, data)
   local res = on.tipFarm and ui.resourceByItem[id]
   local dust = on.tipFarm and FF.Ench.Short(id)
   local gives = on.tipEnch and FF.Ench.Tip(id)
-  if #uses == 0 and #scroll == 0 and not need and not away and not res and not dust and not gives and not FF.Boxes.byId[id] then return end
+  local writ = on.tipUses and FF.Boxes.writs[id]
+  if #uses == 0 and #scroll == 0 and not need and not away and not res and not dust and not gives and not writ and not FF.Boxes.byId[id] then return end
   tip:AddLine("Satchel & Anvil", 1, 0.82, 0.2)
   if need then
     tip:AddLine(miss > 0 and ("Your list needs %d, you have %d"):format(need, have) or "You have all your list needs", miss > 0 and 1 or 0.3, miss > 0 and 0.45 or 1, miss > 0 and 0.35 or 0.3)
   end
+  if writ then writLines(tip, writ) end
   local lock = FF.Boxes.Tip(id)
   if lock then tip:AddLine(lock, 0.8, 0.8, 0.8, true) end
   if away then tip:AddLine("Also "..away, 1, 1, 1, true) end

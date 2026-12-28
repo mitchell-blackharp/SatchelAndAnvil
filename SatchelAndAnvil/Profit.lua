@@ -486,6 +486,14 @@ function P.PriceText(id)
   if not ah then return end
   return money(ah).." each, "..ageText(id)..(normal and ah > 3*normal and ". Usually "..money(normal) or "")
 end
+-- The same in two short pieces, for the corner of a page
+function P.PriceShort(id)
+  if not api() then return end
+  fresh()
+  local ah, normal = auction(id), usual(id)
+  if not ah then return "|c"..GREY.."No price|r", "not seen in your scans" end
+  return money(ah), "each, "..ageText(id)..(normal and ah > 3*normal and "\nusually "..money(normal) or "")
+end
 -- What one normally brings in at the auction house, or nothing without prices.
 function P.Worth(id)
   if not api() then return end
@@ -515,6 +523,27 @@ function P.Cost(r)
     sum = sum + u[1]*m[2]
   end
   return sum > 0 and sum or nil
+end
+-- For a recipe's page: what one craft costs and earns, as a line and a smaller one. Nothing without Auctionator.
+function P.Sum(r)
+  if not api() then return end
+  fresh()
+  if #K.materials(r) == 0 then return end
+  local cost, e = P.Cost(r), econ(r)
+  local top = cost and "To craft: "..money(cost) or "To craft: some prices are missing"
+  if not r.item then return top end
+  if not e then return top, "No auction price for what it makes yet. Scan with Auctionator to see the profit." end
+  if not cost then return top, "It sells for "..money(e.each)..", "..ageText(r.item).."." end
+  local each, profit, note = e.each, e.profit, nil
+  if e.odd then -- one silly listing: count with a price you can believe
+    local p = likely(e)
+    if not p then return top, "|c"..ORANGE.."Listed at "..money(e.each)..", far more than it should be, so I can't tell the profit.|r" end
+    each, profit, note = p, likelyProfit(e), "|c"..ORANGE.."Listed far too high at "..money(e.each)..", so this is a guess.|r "
+  end
+  top = top.."\n"..(profit >= 0 and "Profit: |c"..GREEN..money(profit) or "Loss: |c"..RED..money(-profit)).."|r"
+  local n = e.made
+  return top, (note or "").."Sells for "..(note and "about " or "")..money(each)..(n > 1 and " each, makes "..(n % 1 == 0 and n or ("%.1f"):format(n)) or "")..", "..ageText(r.item)..". The 5% auction cut is already taken off."
+    ..(r.name:find("^Transmute") and " Has a cooldown." or "")
 end
 function P.Money(c) return money(c) end
 function P.Ready() return api() ~= nil end
@@ -677,6 +706,27 @@ local function showFarm(x)
 end
 
 -- Where the prices come from and how old the newest ones are.
+-- "Last scan: today at 13:42, 2 hours ago". Auctionator keeps the time, for all your characters together.
+local function lastScan()
+  local a = rawget(_G, "Auctionator")
+  local s = a and a.SavedState
+  if type(s) ~= "table" then return end
+  local t
+  for _, k in ipairs({"TimeOfLastReplicateScan", "TimeOfLastGetAllScan", "TimeOfLastBrowseScan"}) do
+    if type(s[k]) == "number" and s[k] > (t or 0) then t = s[k] end
+  end
+  local now = time()
+  if not t or t > now + 60 then return end
+  local ago, at, today = now - t, date("*t", t), date("*t", now)
+  local noon = function(d) return time({year=d.year, month=d.month, day=d.day, hour=12}) end
+  local days = math.floor((noon(today) - noon(at))/86400 + 0.5)
+  local clock = ("%d:%02d"):format(at.hour, at.min)
+  local n = ago < 3600 and math.floor(ago/60) or math.floor(ago/3600)
+  if days == 0 then
+    return "Last scan: today at "..clock..", "..(ago < 120 and "just now" or n..(ago < 3600 and " minutes" or n == 1 and " hour" or " hours").." ago")
+  elseif days == 1 then return "Last scan: yesterday at "..clock..". Scan again for fresh prices." end
+  return "|c"..ORANGE.."Last scan: "..date("%d %B", t):gsub("^0", "").." at "..clock..", "..days.." days ago. Run a Full Scan.|r"
+end
 local function source()
   if not memo.newest then
     local best
@@ -687,6 +737,8 @@ local function source()
     memo.newest = best or -1
   end
   local d = math.floor(memo.newest)
+  local when = lastScan()
+  if when then return when end
   if d < 0 then return "|c"..ORANGE.."Auctionator prices, more than 3 weeks old. Run a Full Scan.|r" end
   if d < 2 then return "Auctionator prices from "..(d == 0 and "today" or "yesterday")..". Full Scan to update." end
   return "|c"..ORANGE.."Auctionator prices are "..d.." days old. Run a Full Scan.|r"

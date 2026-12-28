@@ -406,7 +406,10 @@ function B.Explain(id)
   elseif w then
     local r = FF.Craft.MadeBy(w.item)
     local go = r and function() FF.Craft.OpenRecipe(r) end or nil
-    local can = r and (K.known(r) and "|c"..GREEN.."You can make it|r" or FF.Extras.Makers(r) and "|c"..GREEN..FF.Extras.Makers(r).." can make it|r")
+    local can
+    for _, p in ipairs(r and FF.Extras.CanCraft(r) or {}) do
+      if p[2] ~= nil then can = (can and can..". " or "")..(p[2] and "|c"..GREEN..p[1].."|r" or p[1]) end
+    end
     K.row(w.item, "Asks for "..w.n.." x "..K.name(w.item), (r and r.prof..(r.skill > 0 and " "..r.skill or "") or FF.Craft.Where(w.item))..". "..(can or "Anyone may hand it in, so you can also buy one")..".", go)
     if w.at then
       w.at.name, w.at.zone = w.who or "The customer", ui.zoneOf(w.at.map) or ""

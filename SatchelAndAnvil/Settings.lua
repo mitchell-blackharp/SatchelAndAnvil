@@ -132,13 +132,14 @@ function BUILD.maps(l, r)
   step(r, "alpha", "Opacity", 10, 10, 100, "%")
   group(r, "Minimap")
   check(r, "mini", "Places I gathered")
+  check(r, "routeMini", "Draw my farm route")
   check(r, "near", "Fade when I'm close", "So you can see the game's own dot.")
   step(r, "msize", "Icon size", 2, 6, 32, "")
   step(r, "malpha", "Opacity", 10, 10, 100, "%")
 end
 function BUILD.screen(l, r)
   group(l, "Open world")
-  check(l, "world", "Light up herbs and ore", "A glow and an icon on the real herb or vein in front of you. Only for professions you have.")
+  check(l, "world", "Light up herbs and ore", "A glow and an icon on the real herb or vein close to you, whichever way you look. Only for professions you have.")
   group(l, "Zone info box")
   check(l, "zoneMap", "On the world map", "What you can gather in a zone, beside the map.")
   check(l, "zoneWorld", "While I play", "The same box, always there, for the zone you are in. Drag it where you want it.")
@@ -151,6 +152,7 @@ function BUILD.screen(l, r)
   group(r, "Tracker arrow")
   step(r, "arrow", "Size", 10, 50, 200, "%")
   note(r, "Shows up when you track a recipe, vendor or enemy, or walk a farm route.")
+  check(r, "metric", "Distances in metres", "Everywhere: the arrow, routes and trainers. Off: yards, like the game itself.")
   group(r, "Vendor button")
   check(r, "vendor", "Offer to buy what my list needs", "A button above the vendor window. It shows the price and only buys when you click it.")
   group(r, "Chat messages")
@@ -189,8 +191,9 @@ function BUILD.farm(l, r)
   check(r, "splash", "Hear the splash better", "While you fish, music and background sounds go quiet and effects play at this volume. Your own sound settings come back when you stop.")
   step(r, "splashVol", "Effects volume", 10, 10, 100, "%")
   group(r, "Farm routes")
+  check(r, "routeHills", "Go around hills and water", "Shows what is uphill (orange) or a swim (blue) too. For now in Dun Morogh, Elwynn Forest and Swamp of Sorrows.")
   step(r, "routeWide", "Line thickness", 1, 1, 8, "")
-  step(r, "routeReach", "Next stop when this close", 5, 15, 100, " yards")
+  step(r, "routeReach", "Next stop when this close", 5, 15, 100, FF.Far)
   note(r, "Pick a bigger distance when you ride fast, a smaller one when you walk.")
   check(r, "takeRoutes", "Let others share routes with me", "They show up under Farm routes on the map, never as a pop-up.")
 end
@@ -204,7 +207,7 @@ function BUILD.book(l, r)
   check(r, "tips", "Add info to tooltips", "Hover over an item or enemy anywhere in the game. Pick what you want to see:")
   check(r, "tipList", "What my list still needs")
   check(r, "tipAlts", "What my other characters have")
-  check(r, "tipUses", "Which recipes use it", "In the colours of your profession window: orange = a sure skill point, yellow = a good chance, green = a small one, grey = none. On a recipe scroll: which of your characters still need it.")
+  check(r, "tipUses", "Which recipes use it", "In the colours of your profession window: orange = a sure skill point, yellow = a good chance, green = a small one, grey = none. On a recipe scroll: which of your characters still need it. On a Craftsman's Writ: who of you can make the item.")
   check(r, "tipFarm", "Where to farm it")
   check(r, "tipEnch", "What it disenchants into", "On green, blue and purple gear, when one of your characters is an enchanter.")
   check(r, "tipMob", "Cloth and leather on enemies", "Hover over an enemy to see which cloth it drops, or which leather you can skin from it.")
@@ -294,7 +297,7 @@ function S.Show()
   local pick = FF.Nodes.Me().finder or "off"
   for k, b in pairs(finders) do b:Choose(k == pick) end
   if fish.set then fishShow() end
-  for k, v in pairs(steps) do v[1]:SetText(set[k]..v[2]) end
+  for k, v in pairs(steps) do v[1]:SetText(type(v[2]) == "function" and v[2](set[k]) or set[k]..v[2]) end
   for _, q in ipairs(preview) do FF.Nodes.Dress(q[1], q[2], q[3], math.min(set.size, 30), set.alpha, nil, q[4]) end
   if legend then
     legend:SetText(set.style == "dot" and "Dots, as on the map: |cff146b1agreen|r = one of the best zones for it, |cff995c00yellow|r = a good zone, |cff9e331ared|r = only a little. Point at one to see what it is."
