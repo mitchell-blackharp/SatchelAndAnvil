@@ -133,6 +133,7 @@ B.Sharing = sharing
 local function sendAll(channel, target)
   for _, t in ipairs(FF.Craft.Teach.Texts()) do push(t, channel, target) end
   for _, t in ipairs(FF.Ench.Texts()) do push(t, channel, target) end
+  for _, t in ipairs(FF.Nodes.MobTexts()) do push(t, channel, target) end
   for _, x in ipairs(list) do local t = encode(x.id); if t then push(t, channel, target) end end
   local n = 0
   for item, who in pairs(db.skins) do
@@ -202,6 +203,7 @@ function B.Receive(text, channel, sender)
   if text:find("^SAD1;") then return E.Receive(text) end
   if text:find("^SAT1;") then return FF.Craft.Teach.Receive(text) end
   if text:find("^SAK1;") then return receiveSkin(text) end
+  if text:find("^SAM1;") then return FF.Nodes.HearMob(text) end
   local who, id, n, items = text:match("^SAB1;(%w+);(%d+);(%d+);([%d:,]*)$")
   id, n = tonumber(id), tonumber(n)
   if not who or who == db.uid or #who > 12 or not byId[id] or n < 1 or n > 100000 then return end
@@ -676,8 +678,9 @@ local function gearLooted()
   for guid, b in pairs(bodies) do
     emptied[guid] = true
     db.looted[b.npc] = (db.looted[b.npc] or 0) + 1
-    if #b.items > 0 and map then
+    if map then
       local name, level = nameOf(guid)
+      if name then FF.Nodes.LearnMob(b.npc, name, level, map, x, y) end
       if name and #name <= 60 and not name:find("[;|]") then
         for _, id in ipairs(b.items) do waiting[#waiting+1] = {npc=b.npc, id=id, name=name, level=level, map=map, x=x, y=y, tries=0} end
       end

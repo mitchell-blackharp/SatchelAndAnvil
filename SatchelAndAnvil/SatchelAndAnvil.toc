@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Satchel & Anvil
 ## Notes: A picture book of herbs, ores, leather, fish and cloth, where to farm them, and what to craft with them. Type /satchel
-## Version: 2.44.0
+## Version: 2.45.0
 ## OptionalDeps: Auctionator
 ## SavedVariables: SatchelAndAnvilDB
 ## AddonCompartmentFunc: SatchelAndAnvil_Toggle

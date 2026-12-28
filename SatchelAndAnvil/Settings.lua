@@ -168,7 +168,7 @@ function BUILD.farm(l, r)
   step(l, "farmBack", "Window background", 10, 0, 100, "%")
   group(l, "Your guild")
   check(l, "guildShare", "Share my professions with my guild", "Fills the Guild page. Guildies with this add-on see your level, professions and recipes, and you see theirs. Off means neither.")
-  check(l, "shareBoxes", "Share finds with my guild", "Books in your guild quietly tell each other what came out of which lockbox, which beasts gave which leather and what trainers teach and which enemies drop good gear, so the lists fill up faster. Off means you don't send or receive.")
+  check(l, "shareBoxes", "Share finds with my guild", "Books in your guild quietly tell each other what came out of which lockbox, which beasts gave which leather, what trainers teach, which enemies drop good gear and where enemies stand, so the lists fill up faster. Off means you don't send or receive.")
   group(r, "After dying")
   note(r, "Dying switches Find Herbs and Find Minerals off. Pick which one to switch back on for this character.")
   local x = 18

@@ -52,7 +52,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Cost and profit:** with Auctionator, a recipe shows what it costs to craft and what you earn after the auction cut
 - **Trainers:** every profession lists its trainers, nearest first. Click one for a pin on the map
 - **Quest recipes:** click the quest to see every quest before it, which ones you did, and track the next one
-- **Where enemies stand:** track an enemy for a recipe or material, and its portrait shows on every place it stands, on the map and minimap (989 enemies, places from Classic)
+- **Where enemies stand:** track an enemy for a recipe or material, and its portrait shows on every place it stands, on the map and minimap (989 enemies, places from Classic). It learns new places from every enemy you or your guildies loot
 - **Track a missing recipe:** an arrow on your screen points to the nearest vendor, trainer or enemy, with the distance
 - **Faces:** enemies, vendors and trainers are shown with their own portrait
 - **Click any material** to see how to get it: which profession makes it, which vendors sell it, and which enemies drop it, with levels, zones and an arrow to them
@@ -104,7 +104,7 @@ Everything here can be switched off in the add-on's Settings, and your old setti
 - **Hear the splash better** (off by default) changes the effects, music, ambience and dialog volume while you fish
 
 ## What it shares
-With your own guild only, and only between people who have this add-on: your level, professions and recipes, and what you find in lockboxes, from skinning, at trainers and as gear drops. Both can be switched off under Settings, Farming.
+With your own guild only, and only between people who have this add-on: your level, professions and recipes, and what you find in lockboxes, from skinning, at trainers and as gear drops, and where the enemies you looted stood. Both can be switched off under Settings, Farming.
 
 The add-on also tells its own version number, and nothing else, to your guild, your group and people near you in cities and inns. That is how it can say when a newer version is out.
 

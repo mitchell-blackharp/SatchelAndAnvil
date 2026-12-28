@@ -1,11 +1,12 @@
 # Changes
 
-## 2.44.0
+## 2.45.0
 A bigger update since 2.35.0.
 
 **New: farming**
 - Farm routes go around steep hills and deep water in every zone, the new Forever ones included, and show what is uphill or a swim
 - Track an enemy for a recipe or material: its portrait shows on every place it stands, on the map and minimap (989 enemies)
+- The book learns where enemies stand from what you loot, also the new Forever ones, and shares it with your guildies who have the add-on
 - Drawing your own route: click an icon and the point goes exactly there. The icon lights up first. Hold Shift to place a point freely
 - A legend on the map explains the colours of a route
 - Your farm route is drawn on the minimap too

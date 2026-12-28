@@ -564,22 +564,90 @@ function N.LayoutSpots(child, map)
   for i = used+1, #spotPins do spotPins[i]:Hide() end
   N.spotCount = used
 end
--- Every place where an enemy stands on a map, or nothing when the book only knows one spot or none
+-- Every place where an enemy stands on a map, or nothing when the book knows none: from the book itself, from you and from your guild.
+-- db.mobs[map][name] = {id=creature number, lo=, hi= its levels, at="xxxyyyxxxyyy" in tenths of a percent}. db.mobPool = the same, from your guild
 local mobPlaces = {}
+local MOBMOST = 40 -- places per enemy and map
+local function readPlaces(out, t, own)
+  for x, y in (t or ""):gmatch("(%d%d%d)(%d%d%d)") do
+    x, y = tonumber(x)/1000, tonumber(y)/1000
+    local new = true
+    if own then for _, p in ipairs(out) do if (p.x-x)^2 + (p.y-y)^2 < 0.00015 then new = false break end end end -- a bit over 1% of the map
+    if new and #out < 2*MOBMOST then out[#out+1] = {x=x, y=y, own=own} end
+  end
+end
 function N.MobSpots(name, map)
-  local all = name and FF.mobSpots[map]
-  if not all then return end
+  if not name or not map then return end
   local key = map..name
   if mobPlaces[key] == nil then
-    mobPlaces[key] = false
-    local at = select(2, ("|"..all):find("|"..name..":", 1, true))
-    if at then
-      local out = {}
-      for x, y in all:sub(at):match("^%d+"):gmatch("(%d%d%d)(%d%d%d)") do out[#out+1] = {x=tonumber(x)/1000, y=tonumber(y)/1000} end
-      mobPlaces[key] = out
+    local out, all = {}, FF.mobSpots[map]
+    local at = all and select(2, ("|"..all):find("|"..name..":", 1, true))
+    if at then readPlaces(out, all:sub(at):match("^%d+")) end
+    for _, from in ipairs({db.mobs or {}, db.mobPool or {}}) do
+      local m = from[map] and from[map][name]
+      if m then readPlaces(out, m.at, true) end
     end
+    mobPlaces[key] = #out > 0 and out or false
   end
   return mobPlaces[key] or nil
+end
+-- An enemy the book has no place for, but you or your guild met it
+function N.MobFound(name)
+  for _, from in ipairs({db.mobs or {}, db.mobPool or {}}) do
+    for map, list in pairs(from) do
+      local p = list[name] and N.MobSpots(name, map)
+      if p and ui.zoneOf(map) then return {map=map, x=p[1].x, y=p[1].y, name=name, zone=ui.zoneOf(map)} end
+    end
+  end
+end
+-- Adds places to a list. True when one of them was new.
+local function learn(list, map, npc, name, level, places)
+  local known, new, many = N.MobSpots(name, map) or {}, false, 0
+  local m = list[map] and list[map][name]
+  if not m then for _ in pairs(list[map] or {}) do many = many + 1 end if many >= 300 then return false end end
+  for x, y in places:gmatch("(%d%d%d)(%d%d%d)") do
+    local X, Y, near = tonumber(x)/1000, tonumber(y)/1000, false
+    for _, p in ipairs(known) do if (p.x-X)^2 + (p.y-Y)^2 < 0.00015 then near = true break end end
+    if not near and #known < 2*MOBMOST and (not m or #m.at < 6*MOBMOST) then
+      if not m then list[map] = list[map] or {}; m = {id=npc, at=""}; list[map][name] = m end
+      m.at = m.at..x..y; new = true
+      known[#known+1] = {x=X, y=Y}
+    end
+  end
+  if m and level and level > 0 then m.lo, m.hi = math.min(m.lo or level, level), math.max(m.hi or level, level) end
+  if new then mobPlaces[map..name] = nil end
+  return new
+end
+local function goodName(name) return type(name) == "string" and #name > 1 and #name <= 60 and not name:find("[;|:%c]") end
+-- SAM1;who;map;npc;level;places;name
+local function mobText(map, name, m, places) return ("SAM1;%s;%d;%d;%d;%s;%s"):format(db.uid, map, m.id or 0, m.hi or 0, (places or m.at):sub(1, 150), name) end
+-- You looted one: that's a place where it stands.
+function N.LearnMob(npc, name, level, map, x, y)
+  if not goodName(name) or not map or not ui.zoneOf(map) then return end
+  local place = ("%03d%03d"):format(math.min(999, math.floor(x*1000 + 0.5)), math.min(999, math.floor(y*1000 + 0.5)))
+  if learn(db.mobs, map, npc, name, level, place) then
+    if FF.Boxes.Sharing() then FF.Boxes.Push(mobText(map, name, db.mobs[map][name], place), "GUILD") end
+    if me.goal and me.goal.name == name and WorldMapFrame and WorldMapFrame:IsShown() then N.LayoutMap() end
+  end
+end
+-- For a guildie who asks: what you found that the book doesn't have. Enemies it doesn't know at all come first.
+function N.MobTexts()
+  local out, rest = {}, {}
+  for map, list in pairs(db.mobs or {}) do
+    for name, m in pairs(list) do
+      local known = ("|"..(FF.mobSpots[map] or "")):find("|"..name..":", 1, true)
+      table.insert(known and rest or out, mobText(map, name, m))
+    end
+  end
+  for _, t in ipairs(rest) do out[#out+1] = t end
+  for i = #out, 41, -1 do out[i] = nil end
+  return out
+end
+function N.HearMob(text)
+  local who, map, npc, level, places, name = text:match("^SAM1;(%w+);(%d+);(%d+);(%d+);(%d+);([^;|]+)$")
+  map, npc, level = tonumber(map), tonumber(npc), tonumber(level)
+  if not who or who == db.uid or #who > 12 or not goodName(name) or #places % 6 ~= 0 or level > 70 or not ui.zoneOf(map) then return end
+  learn(db.mobPool, map, npc, name, level, places)
 end
 -- While you track an enemy, its picture stands on every one of its places: on the zone's map and on the minimap.
 -- A map of the whole continent shows one, at the place the arrow points to.
@@ -598,7 +666,7 @@ local function mobPin(list, i, parent, level, name, size, alpha)
     if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.name, 1, 0.45, 0.35)
-      GameTooltip:AddLine("One of its places (Classic data)", 1, 1, 1); GameTooltip:Show()
+      GameTooltip:AddLine(self.place and self.place.own and "Seen here by you or your guild" or "One of its places (Classic data)", 1, 1, 1); GameTooltip:Show()
     end)
     b:SetScript("OnLeave", hideTip)
     list[i] = b
@@ -1288,6 +1356,7 @@ function N.Login(shared, saved)
   ui, db = shared, saved
   me = db.chars[(UnitName("player") or "?").."-"..(GetRealmName and GetRealmName() or "?")]
   db.nodes, db.itemNames = db.nodes or {}, db.itemNames or {}
+  db.mobs, db.mobPool = db.mobs or {}, db.mobPool or {}
   db.totals = db.totals or {items={}, hits={}}
   -- Totals per character came later. With one character so far, everything was theirs.
   if not me.totals then

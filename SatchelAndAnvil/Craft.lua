@@ -1101,6 +1101,10 @@ local function learnLines(r)
       local no = doubt(r)
       if no then t = t.." |c"..GREY.."("..no.." doesn't teach it, so maybe others don't either)|r" end
     end
+    if not at and kind == "D" then -- no place in the book, but maybe you met it
+      at = FF.Nodes.MobFound(who)
+      if at then at.spell = r.spell end
+    end
     local place = kind == "D" and (t:find("^Drops ") or t:find("^Lies ") or t:find("^Found "))
     local line = {(place and "" or TYPE[kind])..t:gsub("~", ","), PIC[kind], at, src=tonumber(n), trainer=nearest, who=nearest and at and at.name or not place and kind ~= "W" and who or nil}
     local zone = not at and (p[2] or t:match("^Drops in (.+)$"))
