@@ -27,7 +27,6 @@ local GATHER = {Fishing=true, Herbalism=true, Skinning=true}
 local BOTTOM = 478 -- where a list on the left page ends
 local GREEN, RED, GREY = "ff146b1a", "ff9c1c10", "ff6e4f30"
 local prof, filter, word, view = nil, "all", "", nil
-local tint -- only recipes in this skill-up colour
 local teach -- the right page shows the trainers of the open profession
 local showTrainers
 local from -- on Missing and Learn now: only recipes from trainers, vendors...
@@ -862,6 +861,7 @@ local GROUPS = {
   {"T", "From trainers", "Trainer", 60}, {"V", "From vendors", "Vendor", 58}, {"Q", "From quests and events", "Quest", 50},
   {"D", "From enemies", "Enemy", 54}, {"B", "From dungeons and bosses", "Dungeon", 66}, {"W", "World drops", "World", 50}, {"x", "No source known yet"},
 }
+local TINTS = {{"red", "Red: too hard for now"}, {"orange", "Orange: a sure skill point"}, {"yellow", "Yellow: a likely skill point"}, {"green", "Green: now and then a skill point"}, {"grey", "Grey: no more skill points"}, {"none", "Others"}}
 local FILTERS = {{"all","All",36},{"now","Learn now",76},{"make","Can make",74},{"known","Known",56},{"missing","Missing",60}}
 local function build()
   W = ui.window()
@@ -869,18 +869,6 @@ local function build()
   local c = CreateFrame("Frame", nil, W.left); c:SetAllPoints(); W.craft = c
   c.teach = FF.Button(c, "Trainers", 80, 22); c.teach:SetPoint("BOTTOMLEFT", 14, 12)
   c.teach:SetScript("OnClick", function() teach = not teach or nil; ui.refresh() end)
-  -- What still gives skill points, in the colours of the game's profession window
-  c.tints = {}
-  for i, t in ipairs({{"orange", "Orange", "ffff8040", 58}, {"yellow", "Yellow", "ffffff00", 56}, {"green", "Green", "ff40bf40", 52}}) do
-    local b = FF.Button(c, "", t[4], 22); b:SetPoint("BOTTOMLEFT", ({150, 211, 270})[i], 12)
-    b:SetText("|c"..t[3]..t[2].."|r")
-    b:SetScript("OnClick", function()
-      tint = tint ~= t[1] and t[1] or nil
-      if tint and filter == "all" then filter = "known" end -- what you can make yourself
-      view, from, teach = nil, nil, nil; ui.open("craft", 1, nil, nil, true)
-    end)
-    c.tints[t[1]] = b
-  end
   c.f = {}
   local x = 14
   for _, f in ipairs(FILTERS) do
@@ -940,7 +928,6 @@ local function recipes()
       elseif filter == "make" then ok = k and C.CanMake(r) > 0
       else ok = not k and mine and r.skill > 0 and r.skill <= mine and canLearn(r) end
     end
-    if ok and tint then ok = C.Colour(r, mine) == tint end
     if ok and word ~= "" then
       ok = r.name:lower():find(word, 1, true)
       if not ok then for _, m in ipairs(r.mats) do if matName(m[1]):lower():find(word, 1, true) then ok = true break end end end
@@ -981,6 +968,19 @@ function C.Ease(r) load(); local k = sourceOf(r); for i, g in ipairs(GROUPS) do 
 -- What stands on the left page, line by line. Missing and Learn now are grouped by where a recipe comes from.
 local function lineup()
   local list = recipes()
+  -- What you know: by what still gives skill points, grey last
+  local skill = mySkill(prof)
+  if (filter == "known" or filter == "make") and skill and not GATHER[prof] then
+    local out, by = {}, {}
+    for _, r in ipairs(list) do local k = C.Colour(r, skill) or "none"; by[k] = by[k] or {}; table.insert(by[k], r) end
+    for _, g in ipairs(TINTS) do
+      if by[g[1]] then
+        out[#out+1] = {head=g[2].." ("..#by[g[1]]..")"}
+        for _, r in ipairs(by[g[1]]) do out[#out+1] = r end
+      end
+    end
+    return out, false
+  end
   if filter ~= "missing" and filter ~= "now" then return list, false end
   local out, by = {}, {}
   for _, r in ipairs(list) do
@@ -1010,7 +1010,7 @@ local function tracked()
   return out
 end
 function C.OpenProf(p)
-  prof, view, filter, word, from, teach, tint = p, nil, "all", "", nil, nil, nil
+  prof, view, filter, word, from, teach = p, nil, "all", "", nil, nil
   build(); W.craft.box:SetText("")
   -- Start at the recipes for your own skill.
   local mine, at = mySkill(p) or 0, 1
@@ -1023,7 +1023,7 @@ function C.OpenRecipe(r)
     hidden[r.spell], bySpell[r.spell] = nil, r
     table.insert(byProf[r.prof], r); table.sort(byProf[r.prof], bySkill)
   end
-  prof, filter, word, from, teach, tint = r.prof, "all", "", nil, nil, nil
+  prof, filter, word, from, teach = r.prof, "all", "", nil, nil
   build(); W.craft.box:SetText("")
   for i, o in ipairs(byProf[prof]) do
     if o == r then view = r; return ui.open("craft", i) end
@@ -1526,8 +1526,6 @@ function C.ShowRecipes()
   if not view then for _, r in ipairs(list) do if not r.head then view = r break end end end
   recipeList = recipeList or FF.List(W.left, 30, 1, line)
   recipeList:Set(#list, grouped and 100 or 74, BOTTOM, function(b, i) putLine(b, list[i]) end, FF.Start())
-  local skill = mySkill(prof)
-  for k, b in pairs(W.craft.tints) do b:SetShown(skill ~= nil and not GATHER[prof]); b:Choose(k == tint) end
   local some = FF.trainers[prof] ~= nil
   W.craft.teach:SetShown(some); W.craft.teach:Choose(teach and some or false)
   if teach and some then showTrainers()

@@ -4,7 +4,6 @@
 A big update: everything since 2.35.0.
 
 **New: farm routes**
-- Routes go around steep hills and deep water in every zone, the new Forever ones included, and show what is uphill or a swim
 - The route is drawn from where you stand to your next stop, on the map and the minimap. If you wander off, it finds a new way from there
 - The arrow stays on a stop until you gathered there, stood on it or rode past it. Then it goes on to the next
 - The first thing you gather on a route starts a session for it. A small window shows your next stop, with a Cancel route button
@@ -16,13 +15,18 @@ A big update: everything since 2.35.0.
 - Home: click one of your professions to see what raises it now. What to make, what you still miss for it and where to farm or buy that, or which recipe to learn: the closest trainer or vendor first, then quests, then drops with their auction price
 - Click one of those steps while something is still missing: the page of that material opens, and the arrow points to the closest place to get it. The page shows which place you are tracking
 - Craft from the book: a button on the recipe page opens the profession, then create one, a few or all
-- Show only your orange, yellow or green recipes
+- Known and Can make list everything you know by skill-up colour: orange first, then yellow and green, grey last
 - Recipe pages show what it costs to craft and the profit after the auction cut (with Auctionator)
 - Recipe pages say who in your guild can make it, or that nobody you know of can
 - Trainers: every profession lists its trainers, nearest first, with a pin on the map. Also the books and quests for Fishing, Cooking and First Aid
 - Quest recipes: click the quest to see every quest before it, which ones you did, and track the next one
 - Craftsman's Writs: the tooltip shows which of your characters can make the item, or is missing the recipe
 - Recipe lists of a zone show which of your other characters already know a recipe you miss
+
+**New: flights and events**
+- The flight master's map shows about how long a flight takes. Every flight you take is timed, so the next time it's exact
+- Fishing contest: a message when it starts, and in Stranglethorn Vale a small window with your Speckled Tastyfish, the time left, what Riggle Bassbait yells and a route past the schools. At 40 fish the arrow leads you to him
+- Home tells you when the fishing contest is near, and when holidays such as the Darkmoon Faire start or end
 
 **New: everything else**
 - Track an enemy for a recipe or material: its portrait shows on every place it stands, on the map and minimap (989 enemies)

@@ -499,6 +499,264 @@ function L.Mark()
   mark:Show()
 end
 
+---------------------------------------------------------------- how long a flight takes
+-- The first time it's a guess from the distance between the flight points on the game's map. Your own flights are timed, so then it's exact.
+local SPEED = 27 -- yards per second in a straight line: birds fly a bit faster, but never straight. Every flight you take makes this better, see db.flightSpeed
+local function minutes(s) s = math.floor(s + 0.5); return ("%d:%02d"):format(math.floor(s/60), s%60) end
+-- The flight points on the way to one of the map: {{id=, far= yards from the one before}, ...}. Nothing when the game doesn't say.
+local function wayTo(slot)
+  local map = call(GetTaxiMapID)
+  local list = map and call(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes, map)
+  if not ok(list) or type(list) ~= "table" or not GetNumRoutes or not TaxiGetNodeSlot then return end
+  local node, way = {}, {}
+  for _, n in ipairs(list) do if ok(n.slotIndex) and ok(n.nodeID) then node[n.slotIndex] = n end end
+  local hops = call(GetNumRoutes, slot)
+  if not ok(hops) or hops < 1 then return end
+  local w, h = FF.Nodes.MapSize(map)
+  local function add(n, from)
+    local far
+    if from and ok(n.position) and ok(from.position) and ok(n.position.x) and ok(from.position.x) and w and h then
+      far = math.sqrt(((n.position.x - from.position.x)*w)^2 + ((n.position.y - from.position.y)*h)^2)
+    end
+    way[#way+1] = {id=n.nodeID, far=far}
+  end
+  for i = 1, hops do
+    local a, b = call(TaxiGetNodeSlot, slot, i, true), call(TaxiGetNodeSlot, slot, i, false)
+    a, b = ok(a) and node[a], ok(b) and node[b]
+    if not a or not b then return end
+    if i == 1 then add(a) end
+    add(b, a)
+  end
+  return way
+end
+local function wayKey(way) local t = {}; for i, x in ipairs(way) do t[i] = x.id end return table.concat(t, ",") end
+-- Seconds from the first to the last of them. Second value: true when you flew exactly this before. Third: yards in straight lines.
+local function flightTime(way)
+  local timed = db.flights and db.flights[wayKey(way)]
+  local yards, sum = 0, 0
+  for i = 2, #way do
+    local far = way[i].far
+    local own = db.flights and db.flights[way[i-1].id..","..way[i].id] -- this piece on its own
+    yards = far and yards and yards + far or nil
+    sum = sum and (own or far) and sum + (own or far/(db.flightSpeed or SPEED)) or nil
+  end
+  return timed or sum, timed ~= nil, yards
+end
+L.FlightTime = function(slot) local w = wayTo(slot); if w then return flightTime(w) end end
+local function flightTip(slot)
+  if not db.icons.flights or not slot then return end
+  local s, sure = L.FlightTime(slot)
+  if not s then return end
+  GameTooltip:AddLine("Flight time: "..(sure and "" or "about ")..minutes(s), 0.6, 0.85, 1); GameTooltip:Show()
+end
+-- Your own flights are timed, so next time it's exact.
+local trip
+local function takeOff(slot)
+  local way = wayTo(slot)
+  if not way then trip = nil return end
+  trip = {way=way, asked=GetTime()}
+  L.flyer:Show()
+end
+local function flyTick()
+  if not trip then L.flyer:Hide() return end
+  local up, now = call(UnitOnTaxi, "player"), GetTime()
+  if not ok(up) and up ~= nil then trip = nil return end
+  if up and not trip.at then trip.at = now
+  elseif not up and not trip.at and now - trip.asked > 20 then trip = nil -- no money, or something else in the way
+  elseif not up and trip.at then
+    local took, _, _, long = now - trip.at, flightTime(trip.way)
+    local guess = long and long/SPEED
+    -- Far off the length of the path means you jumped off or the game skipped a part.
+    if guess and took > guess*0.5 and took < guess*2 or not guess and took > 20 then
+      db.flights = db.flights or {}; db.flights[wayKey(trip.way)] = math.floor(took + 0.5)
+      if guess then db.flightSpeed = db.flightSpeed and db.flightSpeed*0.7 + long/took*0.3 or long/took end
+    end
+    trip = nil
+  end
+end
+local function flightStart()
+  L.flyer = CreateFrame("Frame"); L.flyer:Hide()
+  local w = 0
+  L.flyer:SetScript("OnUpdate", function(_, dt) w = w + dt; if w >= 0.2 then w = 0; flyTick() end end)
+  if not hooksecurefunc then return end
+  if TakeTaxiNode then pcall(hooksecurefunc, "TakeTaxiNode", takeOff) end
+  if TaxiRequestEarlyLanding then pcall(hooksecurefunc, "TaxiRequestEarlyLanding", function() trip = nil end) end
+  if TaxiNodeOnButtonEnter then
+    pcall(hooksecurefunc, "TaxiNodeOnButtonEnter", function(b) if call(TaxiNodeGetType, b:GetID()) == "REACHABLE" then flightTip(b:GetID()) end end)
+  end
+  -- The game loads its big flight map the first time you talk to a flight master.
+  local function hookMap()
+    if L.flightHook or not FlightMap_FlightPointPinMixin then return end
+    L.flightHook = pcall(hooksecurefunc, FlightMap_FlightPointPinMixin, "OnMouseEnter", function(pin)
+      local n = pin.taxiNodeData
+      if n and n.state == (Enum and Enum.FlightPathState and Enum.FlightPathState.Reachable or 1) then flightTip(n.slotIndex) end
+    end)
+  end
+  hookMap()
+  L.mapWait = CreateFrame("Frame"); pcall(L.mapWait.RegisterEvent, L.mapWait, "ADDON_LOADED")
+  L.mapWait:SetScript("OnEvent", function(_, _, name) if name == "Blizzard_FlightMap" then hookMap() end end)
+end
+
+---------------------------------------------------------------- the fishing contest, and what's on in the world
+-- Sundays, two hours from 14:00 realm time.
+local FISH, RIGGLE, SCHOOL, VALE = 19807, {map=1434, x=.274, y=.769, name="Riggle Bassbait", zone="Stranglethorn Vale"}, "School of Tastyfish", "Stranglethorn Vale"
+local RARE = {[19803]="Nat Pagle's Extreme Anglin' Boots", [19805]="a Lucky Fishing Hat", [19806]="a High Test Eternium Fishing Line"}
+local START, STOP, WEEK = 14*60, 16*60, 7*1440
+local function realm()
+  local t = call(C_DateTime and C_DateTime.GetCurrentCalendarTime)
+  if ok(t) and type(t) == "table" and ok(t.weekday) and ok(t.hour) and ok(t.minute) then return t end
+end
+-- "on" and the minutes left, "over" and the minutes since, or "soon" and the minutes to go
+function L.Contest()
+  local t = realm()
+  if not t then return end
+  local m = (t.weekday - 1)*1440 + t.hour*60 + t.minute
+  if m >= START and m < STOP then return "on", STOP - m end
+  if m >= STOP and m < STOP + 60 then return "over", m - STOP end
+  return "soon", (START - m) % WEEK
+end
+local function span(m) return m >= 60 and math.floor(m/60).." h"..(m%60 > 0 and " "..(m%60).." min" or "") or m.." min" end
+-- The start on your own clock, when that isn't the same as the realm's
+local function yours()
+  local t, l = realm(), date and date("*t")
+  if not t or type(l) ~= "table" or not l.hour then return "" end
+  local off = math.floor(((l.hour*60 + l.min) - (t.hour*60 + t.minute))/15 + 0.5)*15 % 1440
+  local at = (START + off) % 1440
+  return off ~= 0 and (", %02d:%02d for you"):format(math.floor(at/60), at%60) or ""
+end
+local function angler() return (ui.skillOf("fish") or 0) >= (FF.fishStart[FF.fishing[VALE]] or 130) end
+local function fishCount(id) local n = call(C_Item.GetItemCount, id or FISH); return ok(n) and n or 0 end
+local function schoolRoute()
+  local pts = FF.Routes.Plan(VALE, RIGGLE.map, SCHOOL)
+  if pts then FF.Routes.Start(VALE, RIGGLE.map, "Tastyfish route", pts, "fish", SCHOOL) end
+end
+local function schoolPage() for _, p in ipairs(FF.schoolPages) do if p.school == SCHOOL then return ui.openResource(p) end end end
+-- Holidays from the game's calendar: only those that start or end around now. {name=, note=, tip=, go=, title=}
+local seenDay, days
+local function holidays()
+  local c, t = C_Calendar, realm()
+  if not (c and c.GetNumDayEvents and c.GetDayEvent and c.GetMonthInfo and t and ok(t.monthDay)) then return {} end
+  local key = t.month..":"..t.monthDay..":"..t.hour
+  if seenDay == key then return days end
+  if not L.asked then L.asked = GetTime(); call(c.OpenCalendar) end -- the game fetches it now, the answer comes a moment later
+  local out, had, info = {}, {}, call(c.GetMonthInfo, 0)
+  if not ok(info) or not ok(info.month) then return {} end
+  -- Months are counted from the one the calendar shows, which may not be this one.
+  local off = (t.year*12 + t.month) - (info.year*12 + info.month)
+  local this = call(c.GetMonthInfo, off)
+  local size = ok(this) and this.numDays or 31
+  local function day(x) return ok(x) and time({year=x.year, month=x.month, day=x.monthDay, hour=12}) end
+  local today = day(t)
+  for d = 0, 2 do
+    local o, m = off, t.monthDay + d
+    if m > size then o, m = off + 1, m - size end
+    local n = call(c.GetNumDayEvents, o, m)
+    for i = 1, ok(n) and n or 0 do
+      local e = call(c.GetDayEvent, o, m, i)
+      if ok(e) and ok(e.title) and ok(e.calendarType) and e.calendarType == "HOLIDAY" and not had[e.title] and not e.title:find("^Call to Arms") and not e.title:find("Fishing Extravaganza") then
+        local a, b = day(e.startTime), day(e.endTime)
+        local since, left = a and math.floor((today - a)/86400 + 0.5), b and math.floor((b - today)/86400 + 0.5)
+        local note
+        if since and since < 0 then note = since == -1 and "Starts tomorrow" or "Starts in "..(-since).." days"
+        elseif left and left == 0 then note = "Last day"
+        elseif left and left == 1 then note = "Ends tomorrow"
+        elseif since and since <= 1 then note = since == 0 and "Starts today" or "Started yesterday" end
+        if note then
+          had[e.title] = true
+          local h = call(c.GetHolidayInfo, o, m, i)
+          local about = ok(h) and ok(h.description) and h.description or ""
+          out[#out+1] = {name=e.title, note=note, title=e.title, tip={{note}, about ~= "" and {(about:gsub("[\r\n]+", "\n"))} or nil}, go=function() if ToggleCalendar then ToggleCalendar() end end}
+        end
+      end
+    end
+  end
+  if GetTime() - L.asked > 5 then seenDay, days = key, out end
+  return out
+end
+-- What Home puts on top of "What to do next": the contest today or tomorrow, and holidays that begin or end.
+function L.News()
+  local out = {}
+  if not db.icons.events then return out end
+  local phase, m = L.Contest()
+  if angler() and (phase == "on" or phase == "soon" and m <= 1440) then
+    out[1] = {name=phase == "on" and "Fishing contest: on now, "..span(m).." left" or "Fishing contest: in "..span(m), title="Stranglethorn Fishing Extravaganza",
+      note="Sunday 14:00 to 16:00 realm time"..yours(),
+      tip={{"Catch 40 Speckled Tastyfish from the schools on the coast of Stranglethorn Vale, and be one of the first to bring them to Riggle Bassbait in Booty Bay."},
+        {"In fishing skill 225 no fish get away there. A lure and a good pole count too.", true}}, go=schoolPage}
+  end
+  for _, x in ipairs(holidays()) do if #out < 2 then out[#out+1] = x end end
+  return out
+end
+-- The small window during the contest
+local box, said, yell, closed = nil, {}, nil, nil
+local function build()
+  box = CreateFrame("Frame", "SatchelAndAnvilContest", FF.Host, "BackdropTemplate")
+  box:SetSize(236, 96); box:SetFrameStrata("LOW"); ui.skin(box, 0.7); box:SetClampedToScreen(true)
+  local p = db.contest
+  if p then box:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else box:SetPoint("TOP", UIParent, "TOP", 0, -240) end
+  box:SetMovable(true); box:EnableMouse(true); box:RegisterForDrag("LeftButton")
+  box:SetScript("OnDragStart", function(f) f:StartMoving() end)
+  box:SetScript("OnDragStop", function(f) f:StopMovingOrSizing(); ui.savePos(f, "contest") end)
+  box.head = ui.text(box, "GameFontNormal", 190); box.head:SetPoint("TOPLEFT", 10, -9)
+  box.fish = ui.text(box, "GameFontHighlightSmall", 216); box.fish:SetPoint("TOPLEFT", 10, -28)
+  box.say = ui.text(box, "GameFontNormalSmall", 216); box.say:SetPoint("TOPLEFT", box.fish, "BOTTOMLEFT", 0, -4)
+  box.x = FF.Button(box, "x", 22, 20); box.x:SetPoint("TOPRIGHT", -6, -5); box.x:SetScript("OnClick", function() closed = true; box:Hide() end)
+  box.route = FF.Button(box, "", 106, 22); box.route:SetPoint("BOTTOMLEFT", 9, 8)
+  box.route:SetScript("OnClick", function()
+    local r = FF.Routes.Active()
+    if r and r.key == SCHOOL then FF.Routes.Stop() else schoolRoute() end
+    L.ContestTick()
+  end)
+  box.hand = FF.Button(box, "To Riggle", 106, 22); box.hand:SetPoint("BOTTOMRIGHT", -9, 8)
+  box.hand:SetScript("OnClick", function() FF.Craft.GoTo(RIGGLE, true)() end)
+  L.contestBox = box
+end
+function L.ContestTick()
+  local phase, m = L.Contest()
+  if not phase or not db.icons.contest or not angler() then if box then box:Hide() end return end
+  local key = date and date("%Y-%m-%d") or "x"
+  local function once(what) local k = key..what; if db.contestSaid == k or said[k] then return false end said[k] = true; db.contestSaid = k return true end
+  if phase == "soon" then
+    closed, yell = nil, nil
+    if m <= 15 and m > 0 and once("soon") then L.Shout("Fishing contest in "..m.." minutes", ". 40 Speckled Tastyfish from the coast of Stranglethorn Vale, for Riggle Bassbait in Booty Bay.") end
+  elseif phase == "on" and m > 100 and once("on") then L.Shout("The fishing contest is on", ". You have until 16:00 realm time.") end
+  local n = fishCount()
+  local there = call(C_Map.GetBestMapForUnit, "player") == RIGGLE.map
+  if closed or phase == "soon" or phase == "over" and n == 0 or not (there or n > 0) then if box then box:Hide() end return end
+  if not box then build() end
+  box.head:SetText(phase == "on" and "Fishing contest: "..span(m) or "The contest is over")
+  box.fish:SetText("Speckled Tastyfish: "..(n >= 40 and "|cff40ff40" or "|cffffffff")..n.." / 40|r")
+  box.say:SetText(yell or n >= 40 and "Hand them in at Riggle Bassbait!" or phase == "over" and "Hand in what you still have." or "")
+  local r = FF.Routes.Active()
+  box.route:SetText(r and r.key == SCHOOL and "End the route" or "Start the route"); box.route:SetEnabled(phase == "on" or r ~= nil and r.key == SCHOOL)
+  box:SetHeight(70 + (box.say:GetText() ~= "" and box.say:GetStringHeight() + 4 or 0) + 10)
+  box:Show()
+  if n < 40 then said.full = nil
+  elseif not said.full then
+    said.full = true
+    L.Shout("40 Speckled Tastyfish!", ". Now bring them to Riggle Bassbait in Booty Bay.")
+    FF.Craft.GoTo(RIGGLE, true)()
+  end
+  for id, prize in pairs(RARE) do
+    if fishCount(id) == 0 then said[id] = nil
+    elseif not said[id] then said[id] = true; L.Shout("A rare fish!", ". Fishbot 5000 next to Riggle Bassbait gives you "..prize.." for it.") end
+  end
+end
+local function contestStart()
+  local f = CreateFrame("Frame"); L.contest = f
+  for _, e in ipairs({"CHAT_MSG_MONSTER_YELL", "BAG_UPDATE_DELAYED", "ZONE_CHANGED_NEW_AREA"}) do pcall(f.RegisterEvent, f, e) end
+  -- Whatever Riggle yells during the contest stays in the window: the start, and winners if he calls them out.
+  f:SetScript("OnEvent", function(_, e, text, who)
+    if e == "CHAT_MSG_MONSTER_YELL" then
+      if not ok(text) or not ok(who) or who ~= RIGGLE.name then return end
+      yell = text
+    end
+    L.ContestTick()
+  end)
+  local w = 0
+  f:SetScript("OnUpdate", function(_, dt) w = w + dt; if w >= 10 then w = 0; L.ContestTick() end end)
+end
+
 function L.Login(shared, saved, settings)
   ui, db, set = shared, saved, settings
   local f = CreateFrame("Frame")
@@ -507,7 +765,7 @@ function L.Login(shared, saved, settings)
   f:SetScript("OnEvent", function() if not call(UnitIsDeadOrGhost, "player") then L.FindAgain() end end)
   f:SetScript("OnUpdate", function(_, dt) findTick(dt) end)
   L.finder = f
-  fishStart()
+  fishStart(); flightStart(); contestStart()
   local s = CreateFrame("Frame")
   for _, e in ipairs({"SKILL_LINES_CHANGED", "PLAYER_ENTERING_WORLD"}) do pcall(s.RegisterEvent, s, e) end
   s:SetScript("OnEvent", L.LevelUp)

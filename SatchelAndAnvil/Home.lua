@@ -354,6 +354,10 @@ function H.Show()
   c.title:SetText(pick and pick.name.." "..pick.level or "What to do next")
   local zones, steps, first = nextUp(pick)
   if first then table.insert(zones or steps, 1, first) end
+  if not pick or pick.name == "Fishing" then
+    local news = FF.Live.News()
+    for k = #news, 1, -1 do table.insert(zones or steps, 1, news[k]) end
+  end
   for i, b in ipairs(c.rows) do
     local z = (zones or steps)[i]
     b:SetShown(z ~= nil)

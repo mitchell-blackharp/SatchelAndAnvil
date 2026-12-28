@@ -35,8 +35,9 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Farm routes:** a ready-made loop for any herb, ore or fishing school in a zone, or draw your own on the map with the **Farm routes** button. The arrow leads you from stop to stop, and the route is drawn on your minimap too. Share a route with a player or your guild, or as a code to paste anywhere. Leave out a spot you don't like and it stays out. Start one from the map, a herb or ore page, or a zone page
 - **Stop by stop:** the arrow stays on a stop until you gathered there, stood on it or rode past it
 - **Route session:** the first thing you gather on a route starts counting your loot, with a small window that shows the next stop and a Cancel route button
-- **Around hills and water:** in every zone, the new Forever ones included, routes go around steep hills and deep water, and show what is uphill or a swim. Made from the game's own terrain; bridges, tunnels and buildings are not in it
-- **Is it up?** With Find Herbs or Find Minerals on, places near you light up when the node is there and fade when it's gone
+- **Flight times:** the flight master's map shows about how long a flight takes, and exactly how long once you flew it
+- **Fishing contest:** a message when it starts, and a small window with your Speckled Tastyfish, the time left and a route past the schools. Home shows when it and other holidays are near
+- **Is it up?** With Find Herbs or Find Minerals on, places light up when the minimap shows one near them. With places close together it can be the one next to it
 - **In the world:** the herb or vein near you gets a glow and an icon, only for professions you have
 - **Fishing key:** one key casts and reels in, only while you hold a fishing pole
 - **Lure reminder:** tells you when your lure has run out and which ones you still have
@@ -56,7 +57,7 @@ Open an [issue](../../issues/new/choose) and say what you clicked, what you expe
 - **Quest recipes:** click the quest to see every quest before it, which ones you did, and track the next one
 - **Where enemies stand:** track an enemy for a recipe or material, and its portrait shows on every place it stands, on the map and minimap (989 enemies, places from Classic). It learns new places from every enemy you or your guildies loot
 - **Craft from the book:** open a profession once with a button on the recipe page, then create one, a few or all you have materials for
-- **Skill-up colours:** show only your orange, yellow or green recipes
+- **Skill-up colours:** your recipes are listed orange first, then yellow and green, grey last
 - **Track a missing recipe:** an arrow on your screen points to the nearest vendor, trainer or enemy, with the distance
 - **Faces:** enemies, vendors and trainers are shown with their own portrait
 - **Click any material** to see how to get it: which profession makes it, which vendors sell it, and which enemies drop it, with levels, zones and an arrow to them

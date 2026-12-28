@@ -17,7 +17,7 @@ local BONUS = {[249391]=true, [249425]=true, [12363]=true, [2452]=true, [8153]=t
   [249399]=true, [249424]=true, [249274]=true, [11514]=true, [249426]=true, [248819]=true, [248820]=true}
 FF.BONUS = BONUS
 local DEFAULTS = {map=true, mini=true, herb=true, ore=true, fish=true, style="item",
-  size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, routeFarm=true, book=100,
+  size=20, msize=14, alpha=100, malpha=100, window=true, auto=false, routeFarm=true, book=100, flights=true, contest=true, events=true,
   near=true, live=true, world=true, zoneMap=true, zoneWorld=false, spots=false, mats=true, tips=true, tipList=true, tipAlts=true, tipUses=true, tipFarm=true, tipEnch=true, tipMob=true, guildShare=true, onTop=false, hideFight=false, hideInst=true, backButton=false, mineOnly=true, routeLine=true, routeMini=true, routeHills=true,
   routeWide=3, routeReach=35, minibutton=true, arrow=100, vendor=true, coolSay=true, levelSay=true, lureSay=true, metric=false, splash=false, splashVol=100, dealSay=true, takeRoutes=true, shareBoxes=true, farmSize=100, farmBack=60, portraits=true}
 N.Defaults = DEFAULTS

@@ -96,6 +96,9 @@ FF.schools = {
   ["Oil Spill"] = {
     {"Stonetalon Mountains", "733,564 729,551 675,541 705,528 717,527 656,523 684,515 715,505 626,455 635,442 639,440 655,439 665,439 682,412"},
   },
+  ["School of Tastyfish"] = {
+    {"Stranglethorn Vale", "269,849 277,842 259,841 304,836 262,825 317,820 339,779 340,747 345,733 355,726 361,715 364,700 256,671 249,662 237,625 410,606 244,591 248,583 262,583 251,581 229,564 249,563 222,559 226,528 249,502 245,499 257,493 260,488 273,458 270,443 272,423 272,400 273,388 289,377 317,365 320,364 351,363 324,356 350,354 336,330 346,322 296,285 300,282 300,275 301,274 293,267 288,222 280,217 266,202 248,197 231,187 218,185 211,163 193,138"},
+  },
   ["Patch of Elemental Water"] = {
     {"Azshara", "746,726 663,685 792,544 556,511 601,397 546,390"},
   },
@@ -134,6 +137,7 @@ local ABOUT = {
   ["Floating Wreckage"] = {pic=21113, note="Trunks with cloth, leather, potions and other goods. The better the zone, the better the trunk."},
   ["Floating Debris"] = {pic=20708, note="Trunks with cloth and other goods for lower levels."},
   ["Patch of Elemental Water"] = {pic=7070, note="Gives Elemental Water and Globes of Water."},
+  ["School of Tastyfish"] = {pic=19807, note="Only during the fishing contest: Sundays from 14:00 to 16:00 realm time."},
   ["Oil Spill"] = {pic=6370, note="I don't know for sure what comes out of this one."},
 }
 FF.schoolPages = {}
